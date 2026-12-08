@@ -286,13 +286,15 @@ def main() -> None:
     # compact: elements as a fixed-order array (the browser rebuilds the OMM)
     for s in sats.values():
         o = s.pop("omm")
-        s["el"] = [o["EPOCH"], o["MEAN_MOTION"], o["ECCENTRICITY"], o["INCLINATION"],
+        s["el"] = [o["EPOCH"][:23], o["MEAN_MOTION"], o["ECCENTRICITY"], o["INCLINATION"],
                    o["RA_OF_ASC_NODE"], o["ARG_OF_PERICENTER"], o["MEAN_ANOMALY"],
                    o["BSTAR"], o["MEAN_MOTION_DOT"], o["MEAN_MOTION_DDOT"]]
         if o.get("OBJECT_ID"):
             s["cospar"] = o["OBJECT_ID"]
         epoch = datetime.fromisoformat(o["EPOCH"]).replace(tzinfo=timezone.utc)
         s["age"] = round((now - epoch).total_seconds() / 86400, 1)
+        if s.get("src") == "celestrak":
+            del s["src"]  # the default; saves ~20 bytes x 20k objects
 
     out = dict(generated=now.isoformat(timespec="seconds"),
                el_fields=["EPOCH", "MEAN_MOTION", "ECCENTRICITY", "INCLINATION", "RA_OF_ASC_NODE", "ARG_OF_PERICENTER", "MEAN_ANOMALY", "BSTAR", "MEAN_MOTION_DOT", "MEAN_MOTION_DDOT"],

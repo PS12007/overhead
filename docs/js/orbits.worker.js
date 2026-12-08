@@ -209,8 +209,8 @@ onmessage = async (e) => {
 };
 
 async function init(m) {
-    const res = await fetch(m.url);
-    const data = await res.json();
+    // the page downloads the catalogue once and hands each worker its own copy
+    const data = m.buf ? JSON.parse(new TextDecoder().decode(m.buf)) : await (await fetch(m.url)).json();
     const meta = [];
     for (const s of data.sats) {
       let rec;

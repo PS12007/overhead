@@ -1764,8 +1764,33 @@ worker.onmessage = (e) => {
 };
 let trackT = 0, trackPeriod = 0;
 const dataUrl = new URL("../data/sats.json", import.meta.url).href;
-worker.postMessage({ type: "init", url: dataUrl });
-passWorker.postMessage({ type: "init", url: dataUrl });
+(async () => {
+  // one download for both workers, with progress on the veil
+  try {
+    const res = await fetch(dataUrl);
+    if (!res.ok || !res.body) throw new Error(res.status);
+    const total = +res.headers.get("content-length") || 0; // compressed size on most hosts: shown only if sane
+    const reader = res.body.getReader(), parts = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      got += value.length;
+      $("veil-status").textContent = total && got <= total ? `loading orbits ${Math.round((got / total) * 100)}%` : `loading orbits ${(got / 1e6).toFixed(1)} MB`;
+    }
+    const buf = new Uint8Array(got);
+    let o = 0;
+    for (const p of parts) { buf.set(p, o); o += p.length; }
+    $("veil-status").textContent = "computing orbits…";
+    const copy = buf.slice();
+    worker.postMessage({ type: "init", buf: buf.buffer }, [buf.buffer]);
+    passWorker.postMessage({ type: "init", buf: copy.buffer }, [copy.buffer]);
+  } catch {
+    worker.postMessage({ type: "init", url: dataUrl });
+    passWorker.postMessage({ type: "init", url: dataUrl });
+  }
+})();
 if (!location.hash.includes("@")) passWorker.postMessage({ type: "leaderboard", t: Date.now(), cities: CITIES });
 
 // ---------------------------------------------------------------------------
