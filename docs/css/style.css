@@ -242,3 +242,14 @@ em { font-style: italic; }
 
 .bell { margin-top: 8px; background: none; border: 1px solid rgba(255, 77, 61, 0.4); color: var(--spy); border-radius: 999px; padding: 3px 10px; font-size: 10px; cursor: pointer; letter-spacing: 0.06em; }
 .bell:hover, .bell.on { background: var(--spy); color: #fff; }
+
+/* floating satellite labels */
+.labels { position: fixed; inset: 0; pointer-events: none; z-index: 4; overflow: hidden; }
+.lbl { position: absolute; left: 0; top: 0; white-space: nowrap; transition: opacity 0.25s; font-size: 10.5px; }
+.lbl .ln { position: absolute; left: 0; top: 0; width: 34px; height: 1px; background: linear-gradient(90deg, transparent, var(--c)); transform: translate(6px, -18px) rotate(-35deg); transform-origin: left; }
+.lbl b, .lbl small { position: relative; left: 34px; top: -42px; display: block; }
+.lbl b { font-family: var(--serif); font-weight: 400; font-size: 16px; color: var(--ink); text-shadow: 0 0 8px #000, 0 0 2px #000; }
+.lbl small { color: var(--ink-2); text-shadow: 0 0 6px #000; letter-spacing: 0.04em; }
+.lbl.spy b { color: #ff8a7d; }
+.lbl.spy { opacity: 0.85; }
+.lbl.sel b { color: var(--gold-hot); }

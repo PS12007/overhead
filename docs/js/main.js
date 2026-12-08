@@ -777,6 +777,8 @@ function updateWatchers() {
     li.className = (x.photo ? "can " : "") + (x.s.cat === "spy" ? "spy" : "");
     li.innerHTML = `<span class="sw" style="background:${colorOf(x.s)};box-shadow:0 0 8px ${colorOf(x.s)}"></span><span class="nm">${x.s.name}<small>${x.s.sensor ? fmtGsd(x.s.gsd) : catOf(x.s).label}</small></span><span class="el">${x.photo ? "● " : ""}${Math.round(x.el)}° ${G.compass(x.az)}</span>`;
     li.onclick = () => selectSat(x.i);
+    li.onmouseenter = () => (hoverList = x.i);
+    li.onmouseleave = () => (hoverList = -1);
     ul.appendChild(li);
   });
   // flags for the shader
@@ -1373,6 +1375,46 @@ worker.postMessage({ type: "init", url: dataUrl });
 passWorker.postMessage({ type: "init", url: dataUrl });
 
 // ---------------------------------------------------------------------------
+// floating labels: selected satellite, list hover, and spy satellites in view
+let hoverList = -1;
+const labelLayer = document.createElement("div");
+labelLayer.className = "labels";
+document.body.appendChild(labelLayer);
+const labelEls = new Map();
+const _lp = new THREE.Vector3();
+function updateLabels() {
+  const want = new Map();
+  if (sel >= 0) want.set(sel, "sel");
+  if (hoverList >= 0) want.set(hoverList, "hov");
+  if (catOn[catIndex.spy]) meta.forEach((s, i) => { if (s.cat === "spy" && !want.has(i)) want.set(i, "spy"); });
+  const cam = camera.position;
+  for (const [i, kind] of want) {
+    satPos(i, _lp);
+    let el = labelEls.get(i);
+    const hidden = _lp.lengthSq() < 0.25 || (() => {
+      // behind the Earth?
+      const d = _lp.clone().sub(cam), L = d.length(); d.divideScalar(L);
+      const b = cam.dot(d), c = cam.lengthSq() - 1, disc = b * b - c;
+      return disc > 0 && -b - Math.sqrt(disc) > 0 && -b - Math.sqrt(disc) < L;
+    })();
+    _lp.project(camera);
+    if (hidden || _lp.z > 1 || Math.abs(_lp.x) > 1.1 || Math.abs(_lp.y) > 1.1) { if (el) el.style.opacity = 0; continue; }
+    if (!el) {
+      el = document.createElement("div");
+      labelLayer.appendChild(el);
+      labelEls.set(i, el);
+    }
+    const s = meta[i];
+    el.className = `lbl ${kind}`;
+    const alt = Math.round((satPos(i).length() - 1) * G.RE);
+    el.innerHTML = `<span class="ln" style="--c:${colorOf(s)}"></span><b>${s.name}</b><small>${alt.toLocaleString()} km${s.gsd != null ? " · " + fmtGsd(s.gsd) : ""}</small>`;
+    el.style.transform = `translate(${((_lp.x + 1) / 2) * innerWidth}px, ${((1 - _lp.y) / 2) * innerHeight}px)`;
+    el.style.opacity = riding && i === sel ? 0 : 1;
+  }
+  for (const [i, el] of labelEls) if (!want.has(i)) { el.remove(); labelEls.delete(i); }
+}
+
+// ---------------------------------------------------------------------------
 // adaptive quality: slow device? drop bloom, then resolution
 let slowFrames = 0, quality = 2, adaptT = 0;
 function adapt(dt) {
@@ -1447,6 +1489,7 @@ function tick(now) {
   updateLinks();
   updateFootprint();
   updateHover(now);
+  updateLabels();
   stepFlight(now);
   stepRide();
   meRing.scale.setScalar(1 + 0.05 * Math.sin(U.uTime.value * 3));
