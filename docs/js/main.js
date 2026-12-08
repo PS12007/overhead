@@ -878,14 +878,21 @@ async function showEye(i) {
         meta: `${Math.round((Date.now() - sc.when) / 86400e3)} days ago`,
       }));
     } else if (s.imagery === "modis" || s.imagery === "viirs") {
-      IMG.dailyScenes(s.imagery, s.name, me.lat, me.lon).forEach((sc) => views.push({
+      showLoading(true, "fetching today's pass…");
+      const days = IMG.dailyScenes(s.imagery, s.name, me.lat, me.lon);
+      const okToday = await IMG.firstNonBlank([days[0]]);
+      if (token !== eyeToken) return;
+      (okToday ? days : [days[1]]).forEach((sc) => views.push({
         label: sc.label === "today" ? "Today" : "Yesterday", kind: "img", url: sc.url, credit: credit.gibs,
         tag: `<b>${s.sensor}</b> · daily mosaic, ${sc.label} · ${Math.round(sc.widthKm)} km across`, meta: sc.label,
       }));
     } else if (s.imagery === "goes" || s.imagery === "himawari") {
-      IMG.geoScene(s.name, me.lat, me.lon).forEach((sc) => views.push({
+      showLoading(true, "tuning in…");
+      const latest = await IMG.firstNonBlank(IMG.geoScene(s.name, me.lat, me.lon));
+      if (token !== eyeToken) return;
+      (latest ? [latest] : []).forEach((sc) => views.push({
         label: "Its view, minutes ago", kind: "img", url: sc.url, credit: credit.gibs,
-        tag: `<b>${s.name}</b> · ${sc.when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · ${Math.round(sc.widthKm)} km across`, meta: "near-live",
+        tag: `<b>${s.name}</b> · ${sc.when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} (${Math.round((Date.now() - sc.when) / 60e3)} min ago) · ${Math.round(sc.widthKm)} km across`, meta: "near-live",
       }));
     }
   } catch (err) {
@@ -1389,6 +1396,13 @@ function tick(now) {
 }
 
 // handy for debugging and for links like #sat=25544
-window.overhead = { selectSat: (q) => selectSat(typeof q === "number" ? q : meta.findIndex((s) => s.name === q || s.id === +q)), meta: () => meta, setWarp, setLocation };
+function findSat(q) {
+  if (typeof q === "number") return q;
+  const Q = String(q).toUpperCase();
+  let i = meta.findIndex((s) => s.name.toUpperCase() === Q || String(s.id) === Q);
+  if (i < 0) i = meta.findIndex((s) => s.name.toUpperCase().startsWith(Q));
+  return i;
+}
+window.overhead = { selectSat: (q) => { const i = findSat(q); if (i >= 0) selectSat(i); return i; }, meta: () => meta, setWarp, setLocation };
 
 buildEarth().then(() => { t0 = performance.now(); requestAnimationFrame(tick); });

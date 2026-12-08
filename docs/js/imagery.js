@@ -93,14 +93,18 @@ export function dailyScenes(sensor, sat, lat, lon) {
 
 /** Geostationary weather satellites: their view of your region, a few minutes ago. */
 export function geoScene(sat, lat, lon) {
-  const layer = /GOES[- ]?(18|17)/.test(sat) ? "GOES-West_ABI_GeoColor"
-    : /GOES/.test(sat) ? "GOES-East_ABI_GeoColor"
+  // operational slots as of late 2026: GOES-19 = East, GOES-18 = West (16/17 in storage)
+  const layer = /GOES[- ]?18/.test(sat) ? "GOES-West_ABI_GeoColor"
+    : /GOES[- ]?19/.test(sat) ? "GOES-East_ABI_GeoColor"
     : /HIMAWARI/.test(sat) ? "Himawari_AHI_Band13_Clean_Infrared" : null;
   if (!layer) return [];
-  // GIBS publishes geostationary frames every 10 min with ~20-40 min latency
-  const t = new Date(Math.floor((Date.now() - 50 * 60e3) / 600e3) * 600e3);
-  const iso = t.toISOString().slice(0, 16) + ":00Z";
-  return [{ url: gibsUrl(layer, lat, lon, 9, iso), when: t, widthKm: 18 * 111, label: "geostationary" }];
+  // GIBS publishes geostationary frames every 10 min, typically 1-2 h behind real time:
+  // offer a ladder of candidate times, newest first; the caller keeps the first non-blank one
+  const base = Math.floor((Date.now() - 40 * 60e3) / 600e3) * 600e3;
+  return [0, 3, 6, 9, 12, 18, 24].map((k) => {
+    const t = new Date(base - k * 600e3);
+    return { url: gibsUrl(layer, lat, lon, 9, t.toISOString().slice(0, 16) + ":00Z"), when: t, widthKm: 18 * 111, label: "geostationary" };
+  });
 }
 
 // ---- simulation ------------------------------------------------------------
@@ -147,6 +151,25 @@ export async function simulate(canvas, lat, lon, gsd, zoom = 18) {
   ctx.clearRect(0, 0, W, H);
   ctx.drawImage(small, 0, 0, W, H);
   return { mpp, widthM: W * mpp };
+}
+
+/** First candidate whose image isn't blank (GIBS returns black for missing data). */
+export async function firstNonBlank(cands) {
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = 32;
+  const ctx = cv.getContext("2d", { willReadFrequently: true });
+  for (const c of cands) {
+    try {
+      const img = await loadImage(c.url);
+      ctx.clearRect(0, 0, 32, 32);
+      ctx.drawImage(img, 0, 0, 32, 32);
+      const d = ctx.getImageData(0, 0, 32, 32).data;
+      let sum = 0, lit = 0;
+      for (let k = 0; k < d.length; k += 4) { const v = d[k] + d[k + 1] + d[k + 2]; sum += v; if (v > 30) lit++; }
+      if (sum / (d.length / 4) > 12 && lit > 64) return c;
+    } catch { /* try the next one */ }
+  }
+  return null;
 }
 
 export { loadImage };
