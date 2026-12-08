@@ -640,6 +640,41 @@ function updatePast() {
 }
 let pastStat = null;
 
+// naked-eye passes of the space stations (and Hubble)
+let visible = [], visibleReady = false;
+function fmtWhen(t) {
+  const d = new Date(t), now = new Date(simNow());
+  const day = d.toDateString() === now.toDateString() ? (d.getHours() >= 17 ? "Tonight" : "Today") : d.toDateString() === new Date(now.getTime() + 86400e3).toDateString() ? "Tomorrow" : d.toLocaleDateString([], { weekday: "short" });
+  return `${day} ${fmtClock(d)}`;
+}
+function renderLookup() {
+  const t = simNow();
+  const up = visible.filter((v) => v.end > t);
+  const box = $("lookup");
+  if (!up.length) {
+    $("lookup-v").textContent = "No naked-eye passes for 5 days";
+    $("lookup-s").textContent = "The ISS is crossing your sky in daylight (or in Earth's shadow) this week. Visible spells come and go every few weeks.";
+    $("lookup-more").textContent = "";
+    box.onclick = null;
+    box.classList.remove("hidden");
+    return;
+  }
+  const v = up[0], s = meta[v.i];
+  const nice = s.name.replace(/ \(ZARYA\)/, "").replace(/ \(TIANHE\)/, " (Tiangong)").replace(/HUBBLE SPACE TELESCOPE \(HST\)/, "Hubble");
+  const mins = Math.max(1, Math.round((v.end - v.start) / 60e3));
+  $("lookup-v").textContent = `${nice} · ${v.start <= t ? "NOW" : fmtWhen(v.start)}`;
+  $("lookup-s").textContent = `Appears in the ${G.compass(v.azStart)}, climbs to ${Math.round(v.el)}° in the ${G.compass(v.azBest)}, gone in the ${G.compass(v.azEnd)} · ${mins} min · a bright moving star`;
+  $("lookup-more").textContent = up.length > 1 ? `then ${up.slice(1, 3).map((x) => `${/HUBBLE/.test(meta[x.i].name) ? "Hubble" : meta[x.i].name.split(" (")[0]} ${fmtWhen(x.start)}`).join(" · ")}` : "";
+  box.onclick = () => {
+    selectSat(v.i);
+    jumpTo(v.tBest - 60e3);
+    if (warp > 60) setWarp(1);
+    flyTo(meGroup.position.clone(), isMobile ? 4 : 3.1, 1400);
+    toast(`Jumped to ${fmtWhen(v.tBest)}: watch ${nice} cross your sky. Press Now to return.`, 6000);
+  };
+  box.classList.remove("hidden");
+}
+
 // spy-pass alerts (only while this tab is open: no server, no push)
 let alertTimer = null;
 $("btn-bell").onclick = async (e) => {
@@ -671,6 +706,9 @@ function requestPasses() {
   $("spy-next").textContent = "computing…";
   $("wave-next").textContent = "computing…";
   passWorker.postMessage({ type: "passes", t: passBase - 24 * 3600e3, hours: 48, key: passBase });
+  passWorker.postMessage({ type: "visible", t: passBase, hours: 120, key: passBase });
+  visibleReady = false;
+  $("lookup").classList.add("hidden");
 }
 
 function renderTimeline() {
@@ -1354,6 +1392,11 @@ worker.onmessage = (e) => {
     updatePast();
     renderTimeline();
     updateCards();
+  } else if (m.type === "visible") {
+    if (m.key !== passBase) return;
+    visible = m.list;
+    visibleReady = true;
+    renderLookup();
   } else if (m.type === "progress") {
     $("pass-progress").textContent = `${Math.round(m.done * 100)}%`;
   } else if (m.type === "track") {
@@ -1482,7 +1525,7 @@ function tick(now) {
     const mode = $("clock-mode");
     mode.textContent = live ? "LIVE" : `${warp}× ${sim > Date.now() ? "AHEAD" : "BEHIND"}`;
     mode.className = live ? "live" : "warped";
-    if (me) { updateWatchers(); updateCards(); }
+    if (me) { updateWatchers(); updateCards(); if (visibleReady) renderLookup(); }
     updateSatPanel();
   }
   if (skyOpen && me && now - skyClock > 100) { skyClock = now; drawSky(); }

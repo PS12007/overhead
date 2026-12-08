@@ -2,7 +2,7 @@
 // Messages in:  init | frame {t} | observer {lat, lon, h} | passes {t, hours} | track {id, t}
 // Messages out: ready {meta} | frame {t, pos, look} | passes {...} | track {...}
 import * as sat from "https://cdn.jsdelivr.net/npm/satellite.js@6.0.1/+esm";
-import { RE, sunElevation } from "./geo.js";
+import { RE, sunElevation, sunEcf } from "./geo.js";
 
 const D2R = Math.PI / 180;
 let sats = [];        // {i, id, name, cat, rec, regard, watcher, geo}
@@ -127,6 +127,38 @@ function passes(t0, hours) {
   return out;
 }
 
+/** Naked-eye passes: the satellite is sunlit while the observer is in twilight/darkness. */
+function sunlit(p, sun) {
+  const proj = p.x * sun[0] + p.y * sun[1] + p.z * sun[2];
+  if (proj > 0) return true;
+  const qx = p.x - proj * sun[0], qy = p.y - proj * sun[1], qz = p.z - proj * sun[2];
+  return Math.hypot(qx, qy, qz) > RE; // outside Earth's shadow cylinder
+}
+function visiblePasses(t0, hours, minEl = 10) {
+  const targets = sats.filter((s) => s.cat === "station" || /^HUBBLE SPACE TELESCOPE/.test(s.name));
+  const out = [];
+  for (const s of targets) {
+    const rec = satrecs[s.i];
+    let cur = null;
+    for (let t = t0; t <= t0 + hours * 3600e3; t += 20e3) {
+      const d = new Date(t);
+      const p = ecfAt(rec, d, sat.gstime(d));
+      if (!p) break;
+      const L = look(p);
+      const sun = sunEcf(d);
+      const obsDark = sunElevation(observer.lat, observer.lon, d) < -4;
+      const vis = L.el > minEl && obsDark && sunlit(p, sun);
+      if (vis) {
+        if (!cur) cur = { i: s.i, start: t, end: t, azStart: L.az, azEnd: L.az, el: L.el, tBest: t, azBest: L.az, range: L.r };
+        cur.end = t; cur.azEnd = L.az;
+        if (L.el > cur.el) { cur.el = L.el; cur.tBest = t; cur.azBest = L.az; cur.range = L.r; }
+      } else if (cur) { out.push(cur); cur = null; }
+    }
+    if (cur) out.push(cur);
+  }
+  return out.filter((v) => v.end - v.start >= 40e3).sort((a, b) => a.start - b.start);
+}
+
 /** One orbit centred on t, in scene coordinates (earth-fixed). */
 function track(i, t) {
   const rec = satrecs[i];
@@ -181,6 +213,9 @@ function handle(m) {
   } else if (m.type === "passes") {
     if (!observer) return;
     postMessage({ type: "passes", t: m.t, list: passes(m.t, m.hours || 24), key: m.key });
+  } else if (m.type === "visible") {
+    if (!observer) return;
+    postMessage({ type: "visible", key: m.key, list: visiblePasses(m.t, m.hours || 72) });
   } else if (m.type === "track") {
     const { pts, period } = track(m.i, m.t);
     postMessage({ type: "track", i: m.i, pts, period }, [pts.buffer]);
