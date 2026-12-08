@@ -1312,6 +1312,114 @@ findQ.onkeydown = (e) => {
   }
   if (e.key === "Escape") closeFind();
 };
+// ---------------------------------------------------------------------------
+// near misses: spatial hash over every current position, closest unrelated pairs
+const KM = 1 / G.RE;
+const missLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xff5a4a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
+missLines.geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(6 * 8), 3));
+missLines.visible = false;
+missLines.frustumCulled = false;
+scene.add(missLines);
+let misses = [];
+const family = (s) => {
+  const w = s.name.split(/[ -]/)[0];
+  return /^(STARLINK|ONEWEB|HULIANWANG|QIANFAN|KUIPER|IRIDIUM|GLOBALSTAR|ORBCOMM|FLOCK|LEMUR|SPACEBEE|YAOGAN|JILIN|ICEYE|O3B|GPS|BEIDOU|GALILEO|COSMOS|SKYSAT|PLANET|TIANQI|SATELLOGIC)$/.test(w) ? w : null;
+};
+function findMisses() {
+  if (!frameA) return [];
+  const p = frameA.pos, cell = 60 * KM, grid = new Map();
+  for (let i = 0; i < N; i++) {
+    const k = i * 3, x = p[k], y = p[k + 1], z = p[k + 2];
+    if (x * x + y * y + z * z < 0.25) continue;
+    const key = `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
+    let b = grid.get(key);
+    if (!b) grid.set(key, (b = []));
+    b.push(i);
+  }
+  const out = [];
+  for (const [key, b] of grid) {
+    const [cx, cy, cz] = key.split(",").map(Number);
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+      const o = grid.get(`${cx + dx},${cy + dy},${cz + dz}`);
+      if (!o) continue;
+      for (const i of b) for (const j of o) {
+        if (j <= i) continue;
+        const a = meta[i], c = meta[j];
+        if (a.cospar && c.cospar && a.cospar.slice(0, 8) === c.cospar.slice(0, 8)) continue; // same launch
+        const fa = family(a);
+        if (fa && fa === family(c)) continue; // constellation-mates fly in formation on purpose
+        const rx = (p[j * 3] - p[i * 3]) / KM, ry = (p[j * 3 + 1] - p[i * 3 + 1]) / KM, rz = (p[j * 3 + 2] - p[i * 3 + 2]) / KM;
+        const d = Math.hypot(rx, ry, rz);
+        if (d > 60) continue;
+        const v = relVel(i, j);
+        if (!v) continue;
+        const v2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+        if (v2 < 0.05 * 0.05) continue; // flying together: docked, formation, duplicate element sets
+        // straight-line closest approach over the next 30 s (orbits barely curve in that time)
+        const tca = Math.min(30, Math.max(0, -(rx * v[0] + ry * v[1] + rz * v[2]) / v2));
+        const dmin = Math.hypot(rx + v[0] * tca, ry + v[1] * tca, rz + v[2] * tca);
+        if (dmin > 20) continue;
+        out.push({ i, j, d: dmin, tca, at: frameA.t + tca * 1000, v: Math.sqrt(v2) });
+      }
+    }
+  }
+  out.sort((a, b) => a.d - b.d);
+  return out.slice(0, 8);
+}
+const _ma = new THREE.Vector3(), _mb = new THREE.Vector3();
+/** relative velocity of j w.r.t. i in km/s (sim time) */
+function relVel(i, j) {
+  if (!frameA || !frameB) return null;
+  const a = frameA.pos, b = frameB.pos, dt = (frameB.t - frameA.t) / 1000;
+  if (!(dt > 0)) return null;
+  const v = [0, 0, 0];
+  for (let c = 0; c < 3; c++) v[c] = ((b[j * 3 + c] - a[j * 3 + c]) - (b[i * 3 + c] - a[i * 3 + c])) / KM / dt;
+  return v;
+}
+function renderMisses() {
+  const box = $("miss-rows");
+  box.innerHTML = "";
+  if (!misses.length) { box.innerHTML = `<p class="miss-f">Nothing unrelated within 25 km right now. Space is big.</p>`; return; }
+  misses.forEach((m, k) => {
+    const a = meta[m.i], c = meta[m.j];
+    const b = document.createElement("button");
+    b.innerHTML = `<span class="d">${m.d.toFixed(1)}<small> km</small></span><span class="pair"><b>${a.name}</b> × <b>${c.name}</b><br><small>${catOf(a).label} vs ${catOf(c).label} · ${m.v.toFixed(1)} km/s apart</small></span><small id="mv${k}"></small>`;
+    b.onclick = () => { selectSat(m.i); flyTo(satPos(m.i).clone().multiplyScalar(1.6)); };
+    box.appendChild(b);
+  });
+}
+function updateMisses() {
+  if (!missLines.visible) return;
+  const arr = missLines.geometry.attributes.position.array;
+  arr.fill(0);
+  misses.forEach((m, k) => {
+    satPos(m.i, _ma); satPos(m.j, _mb);
+    // stretch each link a little so a 2 km gap is visible from orbit
+    const mid = _ma.clone().add(_mb).multiplyScalar(0.5), dir = _mb.clone().sub(_ma).normalize().multiplyScalar(0.012);
+    mid.clone().sub(dir).toArray(arr, k * 6);
+    mid.clone().add(dir).toArray(arr, k * 6 + 3);
+    const ev = document.getElementById("mv" + k);
+    if (ev) {
+      const dt = (m.at - simNow()) / 1000, d = _ma.distanceTo(_mb) / KM;
+      ev.textContent = dt > 0.5 ? `closest in ${Math.round(dt)} s` : dt > -3 ? "passing now" : `${d < 100 ? d.toFixed(0) : Math.round(d).toLocaleString()} km apart now`;
+    }
+  });
+  missLines.geometry.attributes.position.needsUpdate = true;
+}
+$("btn-miss").onclick = () => {
+  const box = $("miss");
+  const open = box.classList.contains("hidden");
+  box.classList.toggle("hidden", !open);
+  $("btn-miss").classList.toggle("on", open);
+  missLines.visible = open;
+  if (open) { closeFind(); misses = findMisses(); renderMisses(); }
+};
+$("miss-rows").addEventListener("click", () => $("miss").classList.add("hidden")); // links stay on the globe
+// keep the centred legend clear of the toolbar, whatever its width
+const fitLegend = () => document.documentElement.style.setProperty("--tools-w", `${$("btn-about").parentElement.offsetWidth + 56}px`);
+addEventListener("resize", fitLegend);
+fitLegend();
+
 // "born in 1998?": everything in the map launched that year, sparkling on the globe
 const RANK = ["station", "science", "spy", "imaging", "weather", "navigation", "military", "classified", "comms", "other", "starlink", "debris"];
 function yearMode(year) {
@@ -1774,6 +1882,7 @@ function tick(now) {
   stepFlight(now);
   stepRide();
   updateCraft();
+  updateMisses();
   U.uNear.value = THREE.MathUtils.clamp((camera.position.length() - 1.08) / 1.2, 0.12, 1);
   meRing.scale.setScalar(1 + 0.05 * Math.sin(U.uTime.value * 3));
   if (!riding) { camera.up.set(0, 1, 0); controls.update(); }

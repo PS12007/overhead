@@ -160,11 +160,17 @@
   <input id="find-q" placeholder="Find a satellite (ISS, Hubble, USA 245…) or type your birth year" autocomplete="off" aria-label="Find a satellite">
   <div id="find-results"></div>
 </div>
+<div class="find miss hidden" id="miss">
+  <div class="miss-h">Near misses <span class="muted">· closest passes in the next 30 s</span></div>
+  <div id="miss-rows"></div>
+  <p class="miss-f">Predicted from every tracked object's current position and velocity. Press the button again to rescan. Public orbit data is only good to about a kilometre, so treat these as close-ish, not collision warnings. Same-launch pieces and constellation-mates are ignored.</p>
+</div>
 <div class="toast" id="toast"></div>
 
 <div class="themes" role="group" aria-label="Globe style">
   <button id="btn-sound" title="Sound: drone + a chime whenever a satellite gains sight of you">Sound</button>
   <button id="btn-find" title="Find a satellite (/)">Find</button>
+  <button id="btn-miss" title="Closest approaches between objects right now">Near misses</button>
   <button id="btn-spy" title="Only spy, classified and military satellites">Spy mode</button>
   <button data-theme="0" class="on" title="Gold">Gold</button>
   <button data-theme="1" title="Prism">Prism</button>
