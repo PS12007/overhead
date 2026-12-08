@@ -648,6 +648,28 @@ $("search").onsubmit = async (e) => {
 };
 
 let pickMode = true;
+
+// most-watched places (computed once on the landing screen)
+const CITIES = [
+  ["New York", 40.71, -74.01], ["London", 51.51, -0.13], ["Tokyo", 35.68, 139.69], ["Beijing", 39.90, 116.41],
+  ["Moscow", 55.76, 37.62], ["Kyiv", 50.45, 30.52], ["Tel Aviv", 32.09, 34.78], ["Taipei", 25.03, 121.57],
+  ["Pyongyang", 39.04, 125.76], ["Tehran", 35.69, 51.39], ["Washington", 38.90, -77.04], ["Paris", 48.86, 2.35],
+  ["São Paulo", -23.55, -46.63], ["Lagos", 6.52, 3.38], ["Mumbai", 19.08, 72.88], ["Sydney", -33.87, 151.21],
+].map(([name, lat, lon]) => ({ name, lat, lon }));
+function renderBoard(rows, done) {
+  $("board").classList.remove("hidden");
+  $("board-p").textContent = done < 1 ? `${Math.round(done * 100)}%` : "click one";
+  const max = Math.max(...rows.map((r) => r.n), 1);
+  $("board-rows").innerHTML = "";
+  [...rows].sort((a, b) => b.n - a.n).forEach((r) => {
+    const b = document.createElement("button");
+    b.className = "board-row";
+    b.innerHTML = `<span>${r.name}${r.spies ? `<span class="spy">●${r.spies}</span>` : ""}</span><span><div class="bar" style="width:${(r.n / max) * 100}%"></div></span><span class="n">${r.n}</span>`;
+    b.title = `${r.n} different satellites could have photographed ${r.name} in the last 24 hours${r.spies ? `, ${r.spies} of them spy satellites` : ""}`;
+    b.onclick = () => setLocation(r.lat, r.lon, r.name);
+    $("board-rows").appendChild(b);
+  });
+}
 $("grab").onclick = () => $("you").classList.toggle("collapsed");
 $("btn-move").onclick = () => {
   $("you-live").classList.add("hidden");
@@ -1540,6 +1562,8 @@ worker.onmessage = (e) => {
     updatePast();
     renderTimeline();
     updateCards();
+  } else if (m.type === "leaderboard") {
+    renderBoard(m.rows, m.done);
   } else if (m.type === "visible") {
     if (m.key !== passBase) return;
     visible = m.list;
@@ -1564,6 +1588,7 @@ let trackT = 0, trackPeriod = 0;
 const dataUrl = new URL("../data/sats.json", import.meta.url).href;
 worker.postMessage({ type: "init", url: dataUrl });
 passWorker.postMessage({ type: "init", url: dataUrl });
+if (!location.hash.includes("@")) passWorker.postMessage({ type: "leaderboard", t: Date.now(), cities: CITIES });
 
 // ---------------------------------------------------------------------------
 // floating labels: selected satellite, list hover, and spy satellites in view

@@ -220,6 +220,22 @@ function handle(m) {
   } else if (m.type === "passes") {
     if (!observer) return;
     postMessage({ type: "passes", t: m.t, list: passes(m.t, m.hours || 24), key: m.key });
+  } else if (m.type === "leaderboard") {
+    // distinct satellites that could have photographed each city in the last 24 h
+    const rows = [];
+    for (const c of m.cities) {
+      setObserver(c.lat, c.lon);
+      const list = passes(m.t - 24 * 3600e3, 24);
+      const ids = new Set(), spies = new Set();
+      for (const p of list) {
+        const s = sats[p.i];
+        if (s.kind === "radar" || s.kind === "military" || s.kind === "spy" || p.sun > 0) ids.add(p.i);
+        if (s.cat === "spy") spies.add(p.i);
+      }
+      rows.push({ ...c, n: ids.size, spies: spies.size });
+      postMessage({ type: "leaderboard", rows: rows.slice(), done: rows.length / m.cities.length });
+    }
+    observer = null;
   } else if (m.type === "visible") {
     if (!observer) return;
     postMessage({ type: "visible", key: m.key, list: visiblePasses(m.t, m.hours || 72) });
