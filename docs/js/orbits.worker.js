@@ -1,0 +1,179 @@
+// Orbit worker: SGP4-propagates every satellite off the main thread.
+// Messages in:  init | frame {t} | observer {lat, lon, h} | passes {t, hours} | track {id, t}
+// Messages out: ready {meta} | frame {t, pos, look} | passes {...} | track {...}
+import * as sat from "https://cdn.jsdelivr.net/npm/satellite.js@6.0.1/+esm";
+import { RE, sunElevation } from "./geo.js";
+
+const D2R = Math.PI / 180;
+let sats = [];        // {i, id, name, cat, rec, regard, watcher, geo}
+let satrecs = [];
+let observer = null;  // {lat, lon, h, ecf:[x,y,z], up, east, north}
+
+function buildOmm(s, fields) {
+  const o = { OBJECT_NAME: s.name, OBJECT_ID: s.cospar || "", NORAD_CAT_ID: s.id,
+              CLASSIFICATION_TYPE: "U", ELEMENT_SET_NO: 999, REV_AT_EPOCH: 0, EPHEMERIS_TYPE: 0 };
+  fields.forEach((f, k) => (o[f] = s.el[k]));
+  return o;
+}
+
+function ecfAt(rec, date, gm) {
+  const pv = sat.propagate(rec, date);
+  if (!pv || !pv.position || isNaN(pv.position.x)) return null;
+  return sat.eciToEcf(pv.position, gm);
+}
+
+function setObserver(lat, lon, h = 0) {
+  const ecf = sat.geodeticToEcf({ latitude: lat * D2R, longitude: lon * D2R, height: h });
+  const la = lat * D2R, lo = lon * D2R;
+  observer = {
+    lat, lon, h, ecf: [ecf.x, ecf.y, ecf.z],
+    up: [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)],
+    east: [-Math.sin(lo), Math.cos(lo), 0],
+    north: [-Math.sin(la) * Math.cos(lo), -Math.sin(la) * Math.sin(lo), Math.cos(la)],
+  };
+}
+
+/** elevation, azimuth (deg), range (km), off-nadir angle (deg) of satellite p from observer */
+function look(p) {
+  const o = observer;
+  const dx = p.x - o.ecf[0], dy = p.y - o.ecf[1], dz = p.z - o.ecf[2];
+  const r = Math.hypot(dx, dy, dz);
+  const el = Math.asin((dx * o.up[0] + dy * o.up[1] + dz * o.up[2]) / r) / D2R;
+  const az = (Math.atan2(dx * o.east[0] + dy * o.east[1], dx * o.north[0] + dy * o.north[1] + dz * o.north[2]) / D2R + 360) % 360;
+  const sr = Math.hypot(p.x, p.y, p.z);
+  // angle at the satellite between straight down (-p) and the line to the observer (-d)
+  const nadir = Math.acos(Math.min(1, (p.x * dx + p.y * dy + p.z * dz) / (sr * r))) / D2R;
+  return { el, az, r, nadir, alt: sr - RE };
+}
+
+function canImage(s, L) {
+  if (L.el <= 0) return false;
+  if (s.geo) return L.el > 5;            // geostationary weather: whole disk
+  if (s.kind === "crew") return L.el > 25; // astronauts with a long lens
+  return L.nadir <= s.regard;
+}
+
+function frame(t) {
+  const date = new Date(t);
+  const gm = sat.gstime(date);
+  const n = sats.length;
+  const pos = new Float32Array(n * 3);
+  const watching = [];
+  for (let i = 0; i < n; i++) {
+    const p = ecfAt(satrecs[i], date, gm);
+    if (!p) continue; // stays at origin = hidden inside the Earth
+    pos[i * 3] = p.x / RE; pos[i * 3 + 1] = p.z / RE; pos[i * 3 + 2] = -p.y / RE;
+    if (observer) {
+      const s = sats[i];
+      if (!s.watcher && s.cat !== "station") continue;
+      const L = look(p);
+      if (L.el > 0) watching.push({ i, el: L.el, az: L.az, r: L.r, nadir: L.nadir, alt: L.alt, can: canImage(s, L) });
+    }
+  }
+  return { pos, watching };
+}
+
+/** Upcoming windows in which each watcher can image the observer. */
+function passes(t0, hours) {
+  const out = [];
+  const end = t0 + hours * 3600e3;
+  const sunCache = new Map();
+  const sunAt = (t) => {
+    const k = Math.round(t / 60000);
+    if (!sunCache.has(k)) sunCache.set(k, sunElevation(observer.lat, observer.lon, new Date(t)));
+    return sunCache.get(k);
+  };
+  const watchers = sats.filter((s) => s.watcher && !s.geo);
+  watchers.forEach((s, k) => {
+    const rec = satrecs[s.i];
+    // coarse 60 s scan for horizon windows, then fine scan inside them
+    let inWin = false, winStart = 0;
+    for (let t = t0; t <= end; t += 60e3) {
+      const d = new Date(t);
+      const p = ecfAt(rec, d, sat.gstime(d));
+      if (!p) break;
+      const up = look(p).el > -3;
+      if (up && !inWin) { inWin = true; winStart = t - 60e3; }
+      if ((!up || t + 60e3 > end) && inWin) {
+        inWin = false;
+        // fine scan; step small enough not to skip narrow field of regard
+        const step = Math.max(1e3, Math.min(10e3, (s.regard || 5) * 500));
+        let cur = null;
+        for (let u = Math.max(t0, winStart); u <= t; u += step) {
+          const du = new Date(u);
+          const q = ecfAt(rec, du, sat.gstime(du));
+          if (!q) break;
+          const L = look(q);
+          const ok = canImage(s, L);
+          if (ok && !cur) cur = { i: s.i, start: u, end: u, tBest: u, best: L.nadir, el: L.el, az: L.az, alt: L.alt };
+          if (ok) {
+            cur.end = u;
+            if (L.el > cur.el) { cur.el = L.el; cur.tBest = u; cur.best = L.nadir; cur.az = L.az; }
+          } else if (cur) { cur.sun = sunAt(cur.tBest); out.push(cur); cur = null; }
+        }
+        if (cur) { cur.sun = sunAt(cur.tBest); out.push(cur); }
+      }
+    }
+    if (k % 40 === 0) postMessage({ type: "progress", done: k / watchers.length });
+  });
+  out.sort((a, b) => a.start - b.start);
+  return out;
+}
+
+/** One orbit centred on t, in scene coordinates (earth-fixed). */
+function track(i, t) {
+  const rec = satrecs[i];
+  const period = (2 * Math.PI / rec.no) * 60e3; // rec.no = rad/min
+  const N = 256;
+  const pts = new Float32Array(N * 3);
+  const span = Math.min(period, 24 * 3600e3);
+  for (let k = 0; k < N; k++) {
+    const d = new Date(t - span / 2 + (span * k) / (N - 1));
+    const p = ecfAt(rec, d, sat.gstime(d));
+    if (!p) continue;
+    pts[k * 3] = p.x / RE; pts[k * 3 + 1] = p.z / RE; pts[k * 3 + 2] = -p.y / RE;
+  }
+  return { pts, period };
+}
+
+let readyP = null;
+onmessage = async (e) => {
+  const m = e.data;
+  if (m.type === "init") { readyP = init(m); return; }
+  await readyP; // every other message waits for the catalog
+  handle(m);
+};
+
+async function init(m) {
+    const res = await fetch(m.url);
+    const data = await res.json();
+    const meta = [];
+    for (const s of data.sats) {
+      let rec;
+      try { rec = sat.json2satrec(buildOmm(s, data.el_fields)); } catch { continue; }
+      if (!rec || rec.error) continue;
+      const i = sats.length;
+      const geo = rec.no < 0.0045 && rec.ecco < 0.05; // ~1 rev/day
+      const watcher = !!s.sensor && s.kind !== "atmosphere";
+      sats.push({ i, id: s.id, name: s.name, cat: s.cat, regard: s.regard, kind: s.kind, watcher, geo });
+      satrecs.push(rec);
+      const { el, ...rest } = s;
+      meta.push({ ...rest, i, geo, watcher, period: (2 * Math.PI) / rec.no, incl: rec.inclo / D2R, epoch: s.el[0] });
+    }
+    postMessage({ type: "ready", meta, generated: data.generated, sources: data.sources });
+}
+
+function handle(m) {
+  if (m.type === "observer") {
+    setObserver(m.lat, m.lon, m.h || 0);
+  } else if (m.type === "frame") {
+    const { pos, watching } = frame(m.t);
+    postMessage({ type: "frame", t: m.t, seq: m.seq, pos, watching }, [pos.buffer]);
+  } else if (m.type === "passes") {
+    if (!observer) return;
+    postMessage({ type: "passes", t: m.t, list: passes(m.t, m.hours || 24), key: m.key });
+  } else if (m.type === "track") {
+    const { pts, period } = track(m.i, m.t);
+    postMessage({ type: "track", i: m.i, pts, period }, [pts.buffer]);
+  }
+};

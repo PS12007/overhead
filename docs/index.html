@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Overhead: who's watching you right now</title>
+<meta name="description" content="Every satellite above your head, live: spy satellites, imaging satellites and the real photos they took of where you're standing.">
+<meta property="og:title" content="Overhead: who's watching you right now">
+<meta property="og:description" content="14,000 satellites live on a golden particle Earth. See which ones can photograph you this minute, and the real photo one took of you last week.">
+<meta property="og:image" content="https://ps12007.github.io/overhead/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#050403">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='14' fill='none' stroke='%23f3c969' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='4' fill='%23f3c969'/%3E%3Cellipse cx='32' cy='32' rx='29' ry='10' fill='none' stroke='%23f3c969' stroke-width='2' transform='rotate(-25 32 32)'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=IBM+Plex+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<canvas id="globe"></canvas>
+<div class="grain"></div>
+
+<!-- loading veil -->
+<div id="veil">
+  <div class="veil-inner">
+    <div class="veil-mark">Overhead</div>
+    <div class="veil-status" id="veil-status">charting the sky…</div>
+  </div>
+</div>
+
+<header class="brand">
+  <h1>Overhead</h1>
+  <p class="tag">Who's watching you, <em>right now</em>.</p>
+</header>
+
+<!-- top-right: clock + time controls -->
+<div class="clock">
+  <div class="clock-time" id="clock-time">--:--:--</div>
+  <div class="clock-sub"><span id="clock-date">—</span> · <span id="clock-mode" class="live">LIVE</span></div>
+  <div class="warp" role="group" aria-label="Time speed">
+    <button data-warp="1" class="on">1×</button>
+    <button data-warp="60">60×</button>
+    <button data-warp="600">600×</button>
+    <button data-warp="3600">1h/s</button>
+    <button id="btn-live" title="Back to now">Now</button>
+  </div>
+</div>
+
+<!-- left: you -->
+<aside class="panel you" id="you">
+  <div class="you-empty" id="you-empty">
+    <div class="eyebrow">Step one</div>
+    <h2>Where are you?</h2>
+    <p>We'll work out which of the <b id="n-total">14,000</b> satellites overhead can see you, and fetch the real photos some of them took of the ground you're standing on.</p>
+    <button class="btn gold" id="btn-locate"><span class="dot"></span> Use my location</button>
+    <form id="search" class="search" autocomplete="off">
+      <input id="search-q" placeholder="…or search a place" aria-label="Search a place">
+    </form>
+    <div class="search-results" id="search-results"></div>
+    <p class="fine">Or click anywhere on the globe. Your position is computed in your browser and never sent to us. Imagery requests send the surrounding map area to NASA, Microsoft and Esri, like any map does.</p>
+  </div>
+
+  <div class="you-live hidden" id="you-live">
+    <div class="eyebrow" id="you-place">—</div>
+    <div class="big">
+      <span class="big-n" id="n-watch">0</span>
+      <span class="big-l">satellites can<br>photograph you <em>right now</em></span>
+    </div>
+    <div class="sky-line" id="sky-line"></div>
+    <div class="cards">
+      <div class="card spy" id="card-spy">
+        <div class="card-k">Next spy satellite</div>
+        <div class="card-v" id="spy-next">computing…</div>
+        <div class="card-s" id="spy-sub"></div>
+      </div>
+      <div class="card" id="card-wave">
+        <div class="card-k">Wave at the sharpest camera</div>
+        <div class="card-v" id="wave-next">computing…</div>
+        <div class="card-s" id="wave-sub"></div>
+      </div>
+    </div>
+    <div class="list-h">
+      <span>Above you now</span>
+      <span class="muted" id="above-count"></span>
+    </div>
+    <ul class="watchers" id="watchers"></ul>
+    <div class="list-h"><span>Next 24 hours</span><span class="muted" id="pass-progress"></span></div>
+    <div class="timeline" id="timeline"></div>
+    <div class="you-actions">
+      <button class="btn ghost small" id="btn-sky">Sky view</button>
+      <button class="btn ghost small" id="btn-move">Change location</button>
+    </div>
+  </div>
+</aside>
+
+<!-- right: selected satellite -->
+<aside class="panel sat hidden" id="sat">
+  <button class="close" id="sat-close" aria-label="Close">×</button>
+  <div class="eyebrow" id="sat-cat">—</div>
+  <h2 id="sat-name">—</h2>
+  <div class="sat-op" id="sat-op"></div>
+  <div class="sat-status" id="sat-status"></div>
+  <dl class="stats" id="sat-stats"></dl>
+  <p class="sat-note" id="sat-note"></p>
+  <div class="eye" id="eye">
+    <div class="eye-h"><span id="eye-title">What it sees</span><span class="muted" id="eye-meta"></span></div>
+    <div class="eye-frame" id="eye-frame">
+      <canvas id="eye-canvas" width="512" height="512"></canvas>
+      <img id="eye-img" alt="" crossorigin="anonymous">
+      <div class="reticle"></div>
+      <div class="eye-tag" id="eye-tag"></div>
+      <div class="eye-loading" id="eye-loading">developing…</div>
+    </div>
+    <div class="eye-tabs" id="eye-tabs"></div>
+    <div class="res" id="res">
+      <input type="range" id="res-slider" min="0" max="100" value="50">
+      <div class="res-l"><span>10 cm</span><span id="res-val">—</span><span>30 m</span></div>
+    </div>
+    <p class="fine" id="eye-credit"></p>
+  </div>
+</aside>
+
+<!-- sky dome -->
+<div class="sky hidden" id="sky">
+  <canvas id="sky-canvas" width="720" height="720"></canvas>
+  <div class="sky-cap">Your sky, live. Centre = straight up. Rim = horizon. <button class="btn ghost small" id="sky-close">Close</button></div>
+</div>
+
+<!-- bottom: legend / filters -->
+<footer class="legend" id="legend"></footer>
+
+<div class="hover" id="hover"></div>
+<div class="toast" id="toast"></div>
+
+<div class="themes" role="group" aria-label="Globe style">
+  <button data-theme="0" class="on" title="Gold">Gold</button>
+  <button data-theme="1" title="Prism">Prism</button>
+  <button id="btn-about" title="About">?</button>
+</div>
+
+<div class="about hidden" id="about">
+  <div class="about-in">
+    <button class="close" id="about-close">×</button>
+    <h2>How this works</h2>
+    <p><b>Orbits.</b> Every dot is a real object, positioned with the SGP4 model from public element sets: <a href="https://celestrak.org" target="_blank" rel="noopener">CelesTrak</a> for the unclassified catalog, and amateur observers' elements (<a href="https://www.mmccants.org/tles/" target="_blank" rel="noopener">Mike McCants' archive</a>) for classified satellites the US government doesn't publish. Spy-satellite positions come from hobbyists timing them across the sky with stopwatches and telescopes, so they can be hours stale and off by hundreds of kilometres along track.</p>
+    <p><b>"Can photograph you".</b> A satellite counts when it's above your horizon <em>and</em> within how far sideways its camera can point (its field of regard, from operator spec sheets). Optical cameras also need daylight; radar doesn't. It means <em>could</em>, not <em>is</em>: whether it's actually tasked to shoot you is up to whoever's paying.</p>
+    <p><b>Real photos.</b> Sentinel-2 and Landsat imagery is the genuine latest scene of your spot (<a href="https://planetarycomputer.microsoft.com" target="_blank" rel="noopener">Microsoft Planetary Computer</a>, open data). MODIS/VIIRS and GOES/Himawari come from <a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noopener">NASA GIBS</a>. For commercial and spy satellites, whose imagery isn't public, we <em>simulate</em> their resolution by resampling Esri World Imagery, and label it as a simulation.</p>
+    <p><b>The particle Earth.</b> 46,000 points on a Fibonacci sphere, kept where Natural Earth says there's land; brightness from NASA's Black Marble night lights.</p>
+    <p class="fine" id="about-gen"></p>
+  </div>
+</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
