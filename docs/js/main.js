@@ -866,6 +866,7 @@ function selectSat(i) {
   if (isMobile) $("you").classList.add("hidden");
 }
 $("sat-close").onclick = () => {
+  clearInterval(lapseTimer);
   if (riding) setRide(false);
   sel = -1;
   $("sat").classList.add("hidden");
@@ -918,7 +919,7 @@ function updateSatPanel() {
 
 // ---------------------------------------------------------------------------
 // the eye: what does this satellite see of you?
-let eyeToken = 0;
+let eyeToken = 0, lapseTimer = null;
 async function showEye(i) {
   const s = meta[i];
   const token = ++eyeToken;
@@ -977,6 +978,7 @@ async function showEye(i) {
   } catch (err) {
     console.warn(err);
   }
+  if (s.imagery === "sentinel-2") views.push({ label: "Through the seasons", kind: "lapse", credit: credit.pc });
   if (s.gsd != null && s.gsd < 50) views.push({ label: "Simulated sharpness", kind: "sim", gsd: s.gsd, credit: credit.esri });
   if (!views.length) views.push({ label: "Simulated sharpness", kind: "sim", gsd: null, credit: credit.esri });
   if (token !== eyeToken) return;
@@ -986,6 +988,34 @@ async function showEye(i) {
     $("eye-credit").textContent = v.credit;
     $("eye-title").textContent = v.kind === "sim" ? "Its resolution, simulated" : "What it saw of you";
     $("eye-meta").textContent = v.meta || "";
+    clearInterval(lapseTimer);
+    if (v.kind === "lapse") {
+      $("res").classList.add("hidden");
+      cv.classList.add("hidden");
+      img.classList.remove("hidden");
+      showLoading(true, "collecting a year of clear days…");
+      let frames;
+      try { frames = await IMG.seasons(me.lat, me.lon); } catch { frames = []; }
+      if (token !== eyeToken) return;
+      if (!frames.length) { showLoading(true, "no clear days found"); return; }
+      // preload so the flipbook doesn't stutter
+      let loaded = 0;
+      const imgs = await Promise.all(frames.map((f) => IMG.loadImage(f.url).then((im) => { loaded++; showLoading(true, `developing ${loaded}/${frames.length}…`); return im; }).catch(() => null)));
+      if (token !== eyeToken) return;
+      const ok = frames.map((f, k) => ({ ...f, im: imgs[k] })).filter((f) => f.im);
+      showLoading(false);
+      let k = 0;
+      const show = () => {
+        const f = ok[k % ok.length];
+        img.src = f.im.src;
+        $("eye-tag").innerHTML = `<b>${f.when.toLocaleDateString([], { month: "long", year: "numeric" })}</b> · Sentinel-2 · ${Math.round(f.cloud)}% cloud · ${ok.map((_, j) => (j === k % ok.length ? "●" : "·")).join("")}`;
+        k++;
+      };
+      show();
+      lapseTimer = setInterval(show, 900);
+      $("eye-meta").textContent = `${ok.length} clear months`;
+      return;
+    }
     if (v.kind === "img") {
       $("res").classList.add("hidden");
       cv.classList.add("hidden");

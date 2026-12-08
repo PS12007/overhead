@@ -69,6 +69,36 @@ export async function realScenes(collection, lat, lon, platformFilter) {
   }));
 }
 
+/** One clear Sentinel-2 crop per month for the past year: your spot through the seasons. */
+export async function seasons(lat, lon) {
+  const end = new Date(), start = new Date(end.getTime() - 365 * 86400e3);
+  const body = {
+    collections: ["sentinel-2-l2a"],
+    intersects: { type: "Point", coordinates: [lon, lat] },
+    datetime: `${start.toISOString()}/${end.toISOString()}`,
+    query: { "eo:cloud_cover": { lt: 12 }, "s2:nodata_pixel_percentage": { lt: 5 } },
+    limit: 150,
+    sortby: [{ field: "properties.datetime", direction: "asc" }],
+    fields: { include: ["id", "properties.datetime", "properties.eo:cloud_cover"], exclude: ["assets", "links", "geometry", "bbox"] },
+  };
+  const r = await fetch(PC_STAC, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(`STAC ${r.status}`);
+  const feats = (await r.json()).features || [];
+  const byMonth = new Map();
+  for (const f of feats) {
+    const k = f.properties.datetime.slice(0, 7);
+    const best = byMonth.get(k);
+    if (!best || f.properties["eo:cloud_cover"] < best.properties["eo:cloud_cover"]) byMonth.set(k, f);
+  }
+  const cfg = PC_RENDER["sentinel-2-l2a"];
+  const [w, s, e, n] = bboxAround(lat, lon, cfg.half);
+  return [...byMonth.values()].map((f) => ({
+    url: `${PC_DATA}/${w.toFixed(5)},${s.toFixed(5)},${e.toFixed(5)},${n.toFixed(5)}.png?collection=sentinel-2-l2a&item=${f.id}&${cfg.q}&width=512&height=512`,
+    when: new Date(f.properties.datetime),
+    cloud: f.properties["eo:cloud_cover"],
+  }));
+}
+
 function gibsUrl(layer, lat, lon, halfDeg, time, px = 512) {
   const bbox = [lat - halfDeg, lon - halfDeg, lat + halfDeg, lon + halfDeg].map((v) => v.toFixed(4)).join(",");
   return `${GIBS}?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS=${layer}&CRS=EPSG:4326&BBOX=${bbox}&WIDTH=${px}&HEIGHT=${px}&FORMAT=image/jpeg&TIME=${time}`;
