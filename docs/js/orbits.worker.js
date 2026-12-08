@@ -142,7 +142,25 @@ function sunlit(p, sun) {
   return Math.hypot(qx, qy, qz) > RE; // outside Earth's shadow cylinder
 }
 function visiblePasses(t0, hours, minEl = 10) {
-  const targets = sats.filter((s) => s.cat === "station" || /^HUBBLE SPACE TELESCOPE/.test(s.name));
+  const targets = sats.filter((s) => s.cat === "station" || /^(HUBBLE SPACE TELESCOPE|BLUEWALKER|BLUEBIRD)/.test(s.name));
+  // freshly launched batches still flying as a "train": one middle member per launch
+  const launches = new Map();
+  for (const s of sats) if (s.fresh && s.cat !== "station") {
+    const k = s.cospar.slice(0, 8);
+    if (!launches.has(k)) launches.set(k, []);
+    launches.get(k).push(s);
+  }
+  const trains = new Map();
+  for (const [k, list] of launches) if (list.length >= 8 && !/^\d/.test(list[0].name)) {
+    list.sort((a, b) => (a.cospar < b.cospar ? -1 : 1));
+    const rep = list[list.length >> 1];
+    // only bright while still low (orbit raising): mean motion -> altitude
+    const n = satrecs[rep.i].no / 60; // rad/s
+    const alt = Math.cbrt(398600.4418 / (n * n)) - 6378;
+    if (!(alt < 650)) continue;
+    targets.push(rep);
+    trains.set(rep.i, { n: list.length, name: list[0].name.replace(/[- ]?\d+$/, ""), launch: k });
+  }
   const out = [];
   for (const s of targets) {
     const rec = satrecs[s.i];
@@ -156,7 +174,7 @@ function visiblePasses(t0, hours, minEl = 10) {
       const obsDark = sunElevation(observer.lat, observer.lon, d) < -4;
       const vis = L.el > minEl && obsDark && sunlit(p, sun);
       if (vis) {
-        if (!cur) cur = { i: s.i, start: t, end: t, azStart: L.az, azEnd: L.az, el: L.el, tBest: t, azBest: L.az, range: L.r };
+        if (!cur) cur = { i: s.i, start: t, end: t, azStart: L.az, azEnd: L.az, el: L.el, tBest: t, azBest: L.az, range: L.r, train: trains.get(s.i) || null };
         cur.end = t; cur.azEnd = L.az;
         if (L.el > cur.el) { cur.el = L.el; cur.tBest = t; cur.azBest = L.az; cur.range = L.r; }
       } else if (cur) { out.push(cur); cur = null; }
@@ -201,7 +219,7 @@ async function init(m) {
       const i = sats.length;
       const geo = rec.no < 0.0045 && rec.ecco < 0.05; // ~1 rev/day
       const watcher = !!s.sensor && s.kind !== "atmosphere";
-      sats.push({ i, id: s.id, name: s.name, cat: s.cat, regard: s.regard, kind: s.kind, watcher, geo });
+      sats.push({ i, id: s.id, name: s.name, cat: s.cat, regard: s.regard, kind: s.kind, watcher, geo, cospar: s.cospar || "", fresh: !!s.fresh });
       satrecs.push(rec);
       const { el, ...rest } = s;
       meta.push({ ...rest, i, geo, watcher, period: (2 * Math.PI) / rec.no, incl: rec.inclo / D2R, epoch: s.el[0] });

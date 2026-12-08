@@ -698,30 +698,36 @@ function fmtWhen(t) {
   const day = dayKey(d) === dayKey(now) ? (hourAt(d) >= 17 ? "Tonight" : "Today") : dayKey(d) === dayKey(new Date(now.getTime() + 86400e3)) ? "Tomorrow" : d.toLocaleDateString([], tzo({ weekday: "short" }));
   return `${day} ${fmtClock(d)}`;
 }
+function niceVis(v) {
+  if (v.train) return `${v.train.name.replace(/^HULIANWANG DIGUI$/, "Guowang").replace(/^STARLINK$/, "Starlink").replace(/^KUIPER$/, "Kuiper")} train`;
+  return meta[v.i].name.replace(/ \(ZARYA\)/, "").replace(/ \(TIANHE\)/, " (Tiangong)").replace(/HUBBLE SPACE TELESCOPE \(HST\)/, "Hubble").replace(/^BLUEWALKER-3$/, "BlueWalker 3");
+}
 function renderLookup() {
   const t = simNow();
   const up = visible.filter((v) => v.end > t);
   const box = $("lookup");
   if (!up.length) {
     $("lookup-v").textContent = "No naked-eye passes for 5 days";
-    $("lookup-s").textContent = "The ISS is crossing your sky in daylight (or in Earth's shadow) this week. Visible spells come and go every few weeks.";
+    $("lookup-s").textContent = "The ISS, Tiangong and this month's satellite trains all cross your sky in daylight (or in Earth's shadow) this week. Visible spells come and go every few weeks.";
     $("lookup-more").textContent = "";
     box.onclick = null;
     box.classList.remove("hidden");
     return;
   }
+  // the stations first if they're up within a day of anything else: they're the brightest
   const v = up[0], s = meta[v.i];
-  const nice = s.name.replace(/ \(ZARYA\)/, "").replace(/ \(TIANHE\)/, " (Tiangong)").replace(/HUBBLE SPACE TELESCOPE \(HST\)/, "Hubble");
+  const nice = niceVis(v);
   const mins = Math.max(1, Math.round((v.end - v.start) / 60e3));
   $("lookup-v").textContent = `${nice} · ${v.start <= t ? "NOW" : fmtWhen(v.start)}`;
-  $("lookup-s").textContent = `Appears in the ${G.compass(v.azStart)}, climbs to ${Math.round(v.el)}° in the ${G.compass(v.azBest)}, gone in the ${G.compass(v.azEnd)} · ${mins} min · a bright moving star`;
-  $("lookup-more").textContent = up.length > 1 ? `then ${up.slice(1, 3).map((x) => `${/HUBBLE/.test(meta[x.i].name) ? "Hubble" : meta[x.i].name.split(" (")[0]} ${fmtWhen(x.start)}`).join(" · ")}` : "";
+  $("lookup-s").textContent = `Appears in the ${G.compass(v.azStart)}, climbs to ${Math.round(v.el)}° in the ${G.compass(v.azBest)}, gone in the ${G.compass(v.azEnd)} · ${mins} min · ${v.train ? `a "string of pearls": ${v.train.n} satellites from one launch this month, still in a line` : /BLUE(WALKER|BIRD)/.test(s.name) ? "one of the brightest things in the night sky (a 64 m² antenna)" : "a bright moving star"}`;
+  $("lookup-more").textContent = up.length > 1 ? `then ${up.slice(1, 3).map((x) => `${niceVis(x)} ${fmtWhen(x.start)}`).join(" · ")}` : "";
   box.onclick = () => {
     selectSat(v.i);
     jumpTo(v.tBest - 60e3);
     if (warp > 60) setWarp(1);
     flyTo(meGroup.position.clone(), isMobile ? 4 : 3.1, 1400);
     toast(`Jumped to ${fmtWhen(v.tBest)}: watch ${nice} cross your sky. Press Now to return.`, 6000);
+    if (v.train) { freshOn = true; document.querySelector(".fresh-btn")?.classList.add("on"); updateFlagsOnly(); }
   };
   box.classList.remove("hidden");
 }
