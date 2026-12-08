@@ -702,6 +702,29 @@ function niceVis(v) {
   if (v.train) return `${v.train.name.replace(/^HULIANWANG DIGUI$/, "Guowang").replace(/^STARLINK$/, "Starlink").replace(/^KUIPER$/, "Kuiper")} train`;
   return meta[v.i].name.replace(/ \(ZARYA\)/, "").replace(/ \(TIANHE\)/, " (Tiangong)").replace(/HUBBLE SPACE TELESCOPE \(HST\)/, "Hubble").replace(/^BLUEWALKER-3$/, "BlueWalker 3");
 }
+// .ics for a naked-eye pass: works with Apple/Google/Outlook calendars, no account needed
+function downloadIcs(v) {
+  const z = (d) => new Date(d).toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
+  const name = niceVis(v);
+  const how = `Appears in the ${G.compass(v.azStart)}, highest (${Math.round(v.el)}°) in the ${G.compass(v.azBest)}, disappears in the ${G.compass(v.azEnd)}.`;
+  const esc = (s) => s.replace(/[\\;,]/g, (c) => "\\" + c);
+  const url = `https://ps12007.github.io/overhead/#@${me.lat.toFixed(4)},${me.lon.toFixed(4)}`;
+  const ics = [
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Overhead//satellite passes//EN", "BEGIN:VEVENT",
+    `UID:${v.i}-${Math.round(v.start)}@overhead`, `DTSTAMP:${z(Date.now())}`, `DTSTART:${z(v.start - 60e3)}`, `DTEND:${z(v.end + 60e3)}`,
+    `SUMMARY:${esc(`🛰 Look up: ${name}`)}`,
+    `DESCRIPTION:${esc(`${how} Look for a steady moving star (no blinking). ${url}`)}`,
+    `LOCATION:${esc(me.label)}`, `URL:${url}`,
+    "BEGIN:VALARM", "TRIGGER:-PT5M", "ACTION:DISPLAY", `DESCRIPTION:${esc(`${name} in 5 minutes: look ${G.compass(v.azStart)}`)}`, "END:VALARM",
+    "END:VEVENT", "END:VCALENDAR",
+  ].join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([ics], { type: "text/calendar" }));
+  a.download = `${name.replace(/\W+/g, "-").toLowerCase()}-pass.ics`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast(`Calendar event saved: ${name}, ${fmtWhen(v.start)}. Reminder 5 min before.`);
+}
 function renderLookup() {
   const t = simNow();
   const up = visible.filter((v) => v.end > t);
@@ -721,6 +744,8 @@ function renderLookup() {
   $("lookup-v").textContent = `${nice} · ${v.start <= t ? "NOW" : fmtWhen(v.start)}`;
   $("lookup-s").textContent = `Appears in the ${G.compass(v.azStart)}, climbs to ${Math.round(v.el)}° in the ${G.compass(v.azBest)}, gone in the ${G.compass(v.azEnd)} · ${mins} min · ${v.train ? `a "string of pearls": ${v.train.n} satellites from one launch this month, still in a line` : /BLUE(WALKER|BIRD)/.test(s.name) ? "one of the brightest things in the night sky (a 64 m² antenna)" : "a bright moving star"}`;
   $("lookup-more").textContent = up.length > 1 ? `then ${up.slice(1, 3).map((x) => `${niceVis(x)} ${fmtWhen(x.start)}`).join(" · ")}` : "";
+  $("btn-cal").classList.toggle("hidden", v.start <= t);
+  $("btn-cal").onclick = (e) => { e.stopPropagation(); downloadIcs(v); };
   box.onclick = () => {
     selectSat(v.i);
     jumpTo(v.tBest - 60e3);

@@ -283,6 +283,8 @@ em { font-style: italic; }
 .lookup-v { font-family: var(--serif); font-size: 22px; margin-top: 4px; }
 .lookup-s { font-size: 10.5px; color: var(--ink-2); margin-top: 3px; line-height: 1.4; }
 .lookup-more { font-size: 10px; color: var(--ink-3); margin-top: 6px; }
+.lookup .cal { margin-top: 10px; border-color: rgba(120, 200, 255, 0.45); color: #9fd4ff; }
+.lookup .cal:hover { background: rgba(120, 200, 255, 0.1); }
 
 .census { margin: 0 0 18px; }
 .census-h { font-size: 11px; color: var(--ink-2); margin-bottom: 6px; }
