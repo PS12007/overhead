@@ -832,14 +832,16 @@ function updateCards() {
       $("spy-sub").textContent = `${s.name} · ${Math.round(spy.el)}° up, look ${G.compass(spy.az)} · ${spy.sun > 0 ? "daylight" : "dark"}${stale ? ` · tracking data ${Math.round(s.age)} d old` : ""}`;
       $("card-spy").onclick = () => selectSat(spy.i);
     } else { $("spy-next").textContent = "none in 24h"; $("spy-sub").textContent = ""; }
-    const wave = nextPass((s, p) => s.gsd != null && s.gsd <= 0.5 && s.cat !== "spy" && p.sun > 5);
+    const wave = nextPass((s, p) => s.gsd != null && s.gsd <= 0.5 && s.cat !== "spy" && s.kind !== "radar" && p.sun > 5);
     if (wave) {
       const s = meta[wave.i];
       const now = wave.start <= t;
       $("wave-next").textContent = now ? "NOW" : G.fmtDuration((wave.start - t) / 1000);
-      $("wave-sub").textContent = `${s.name} (${fmtGsd(s.gsd)}) at ${fmtClock(new Date(wave.tBest))}, look ${G.compass(wave.az)}`;
+      // a person seen from above is ~0.5 m across (shoulders)
+      const px = Math.max(1, Math.round(0.5 / s.gsd));
+      $("wave-sub").textContent = `${s.name} at ${fmtClock(new Date(wave.tBest))}, look ${G.compass(wave.az)}. You'll be ${px === 1 ? "one pixel" : `~${px} pixels wide`}`;
       $("card-wave").onclick = () => selectSat(wave.i);
-    } else { $("wave-next").textContent = "—"; $("wave-sub").textContent = "no daylight pass in 24h"; }
+    } else { $("wave-next").textContent = "—"; $("wave-sub").textContent = "no sunlit optical pass in the next 24 h"; }
   }
   const tl = $("tl-now");
   if (tl) tl.style.left = `${Math.min(100, ((t - passBase) / (24 * 3600e3)) * 100)}%`;
