@@ -237,6 +237,19 @@ def main() -> None:
         print(f"{group:14s} +{n:6d}  total {len(sats)}")
         time.sleep(0.5)
 
+    # flag anything launched in the last 30 days (Starlink trains, new constellations)
+    try:
+        fresh = {int(o["NORAD_CAT_ID"]): o.get("OBJECT_ID", "") for o in load_group("last-30-days")}
+    except Exception as e:  # noqa: BLE001
+        print(f"  ! no last-30-days: {e!s:.80}", file=sys.stderr)
+        fresh = {}
+    n_fresh = 0
+    for nid in fresh:
+        if nid in sats:
+            sats[nid]["fresh"] = True
+            n_fresh += 1
+    print(f"fresh          {n_fresh} launched in the last 30 days")
+
     # classified objects observed by amateurs
     z = fetch(MCCANTS, "classfd.zip", lambda b: b[:2] == b"PK")
     text = zipfile.ZipFile(io.BytesIO(z)).read("classfd.tle").decode("latin-1")

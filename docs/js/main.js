@@ -281,11 +281,13 @@ function buildSats() {
         float s = aSize * clamp(3.4/-mv.z, .45, 1.8);
         float pulse = 0.;
         if (aCat < .5) pulse = .5 + .5*sin(uTime*4. + aRand*6.);
-        if (aFlag > .5) { s *= 1.9 + 0.5*sin(uTime*5.); }
-        if (aFlag > 1.5) { s *= 1.6; }
+        bool fresh = aFlag > 2.5;
+        if (aFlag > .5 && !fresh) { s *= 1.9 + 0.5*sin(uTime*5.); }
+        if (aFlag > 1.5 && !fresh) { s *= 1.6; }
+        if (fresh) { s = max(s, 4.) * (1.6 + 0.8*max(0., sin(uTime*6. + aRand*30.))); }
         s *= 1. + pulse*.6;
         gl_PointSize = (length(p) < .5 || on < .5) ? 0. : s*uPR;
-        vC = aColor*(1.0 + pulse*.8 + step(.5, aFlag)*.8);
+        vC = fresh ? mix(aColor, vec3(1.), .7)*1.8 : aColor*(1.0 + pulse*.8 + step(.5, aFlag)*.8);
         vCore = aFlag;
       }`,
     fragmentShader: `varying vec3 vC; varying float vCore;
@@ -293,7 +295,7 @@ function buildSats() {
         if (r2 > 1.) discard;
         float a = exp(-r2*7.) + .18*exp(-r2*1.6);
         vec3 c = vC*a + vec3(1.)*exp(-r2*30.)*.8;
-        if (vCore > 1.5) { float ring = smoothstep(.06,.0,abs(sqrt(r2)-.8)); c += vec3(1.,.9,.6)*ring; }
+        if (vCore > 1.5 && vCore < 2.5) { float ring = smoothstep(.06,.0,abs(sqrt(r2)-.8)); c += vec3(1.,.9,.6)*ring; }
         gl_FragColor = vec4(c, a); }`,
   });
   satPts = new THREE.Points(satGeo, satMat);
@@ -556,7 +558,20 @@ function buildLegend() {
     b.onclick = () => { catOn[i] = catOn[i] ? 0 : 1; b.classList.toggle("off", !catOn[i]); };
     el.appendChild(b);
   });
+  const nFresh = meta.filter((s) => s.fresh).length;
+  if (nFresh) {
+    const b = document.createElement("button");
+    b.className = "fresh-btn";
+    b.innerHTML = `<span class="sw" style="background:#fff;color:#fff"></span>★ New this month <span class="ct">${fmtInt(nFresh)}</span>`;
+    b.onclick = () => {
+      freshOn = !freshOn;
+      b.classList.toggle("on", freshOn);
+      if (freshOn) toast(`${fmtInt(nFresh)} objects launched in the last 30 days, sparkling. Fresh Starlink batches still fly in a line: a "train".`, 6000);
+    };
+    el.appendChild(b);
+  }
 }
+let freshOn = false;
 
 // ---------------------------------------------------------------------------
 // location
@@ -831,6 +846,7 @@ function updateWatchers() {
   // flags for the shader
   const f = flagAttr.array;
   f.fill(0);
+  if (freshOn) meta.forEach((m, i) => { if (m.fresh) f[i] = 3; });
   w.forEach((x) => { if (x.photo) f[x.i] = 1; });
   if (sel >= 0) f[sel] = 2;
   flagAttr.needsUpdate = true;
@@ -840,6 +856,13 @@ function updateWatchers() {
   linkSet = nowSet;
 }
 let linkSet = [];
+function updateFlagsOnly() {
+  const f = flagAttr.array;
+  f.fill(0);
+  if (freshOn) meta.forEach((m, i) => { if (m.fresh) f[i] = 3; });
+  if (sel >= 0) f[sel] = 2;
+  flagAttr.needsUpdate = true;
+}
 
 function updateLinks() {
   const pos = linkGeo.attributes.position.array, col = linkGeo.attributes.color.array;
@@ -925,6 +948,7 @@ function updateSatPanel() {
     ["Inclination", `${s.incl?.toFixed(1)}°`],
   ];
   if (s.gsd != null) rows.push(["Resolution", fmtGsd(s.gsd)], ["Swath", s.swath ? `${s.swath} km` : "—"]);
+  if (s.fresh) rows.push(["Launched", "this month ★"]);
   rows.push(["Data age", `${s.age} days`], ["Source", s.src === "amateur" ? "amateur observers" : "CelesTrak"]);
   $("sat-stats").innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
 }
@@ -1568,6 +1592,7 @@ function tick(now) {
     const mode = $("clock-mode");
     mode.textContent = live ? "LIVE" : `${warp}× ${sim > Date.now() ? "AHEAD" : "BEHIND"}`;
     mode.className = live ? "live" : "warped";
+    if (!me && flagAttr) updateFlagsOnly();
     if (me) { updateWatchers(); updateCards(); if (visibleReady) renderLookup(); }
     updateSatPanel();
   }
