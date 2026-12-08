@@ -6,6 +6,7 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import * as G from "./geo.js";
 import * as IMG from "./imagery.js";
+import { sound } from "./sound.js";
 
 const $ = (id) => document.getElementById(id);
 const isMobile = matchMedia("(max-width: 820px)").matches;
@@ -833,7 +834,10 @@ function updateWatchers() {
   w.forEach((x) => { if (x.photo) f[x.i] = 1; });
   if (sel >= 0) f[sel] = 2;
   flagAttr.needsUpdate = true;
-  linkSet = w.filter((x) => x.photo).map((x) => x.i);
+  const nowSet = w.filter((x) => x.photo).map((x) => x.i);
+  const prev = new Set(linkSet);
+  nowSet.filter((i) => !prev.has(i)).slice(0, 3).forEach((i, k) => setTimeout(() => sound.gained(meta[i].cat === "spy" ? "spy" : "sat"), k * 180));
+  linkSet = nowSet;
 }
 let linkSet = [];
 
@@ -1384,6 +1388,7 @@ document.querySelectorAll(".themes [data-theme]").forEach((b) => (b.onclick = ()
   themeTarget = +b.dataset.theme;
   document.querySelectorAll(".themes [data-theme]").forEach((x) => x.classList.toggle("on", x === b));
 }));
+$("btn-sound").onclick = () => { const on = sound.toggle(); $("btn-sound").classList.toggle("on", on); if (on) toast("Sound on: a chime each time a satellite gains sight of you"); };
 $("btn-about").onclick = () => $("about").classList.remove("hidden");
 $("about-close").onclick = () => $("about").classList.add("hidden");
 $("about").onclick = (e) => { if (e.target === $("about")) $("about").classList.add("hidden"); };
