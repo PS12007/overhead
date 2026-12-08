@@ -819,6 +819,14 @@ function updateWatchers() {
     li.onmouseleave = () => (hoverList = -1);
     ul.appendChild(li);
   });
+  // census of everything above the horizon
+  const cen = frameA.census || {};
+  const total = Object.values(cen).reduce((a, b) => a + b, 0);
+  $("census-n").textContent = fmtInt(total);
+  const order = CATS.filter((c) => cen[c.k]).sort((a, b) => cen[b.k] - cen[a.k]);
+  $("census-bar").innerHTML = order.map((c) => `<i style="flex-grow:${cen[c.k]};background:${c.color};color:${c.color}" title="${c.label}: ${cen[c.k]}"></i>`).join("");
+  $("census-l").innerHTML = order.slice(0, 6).map((c) => `<span><i style="background:${c.color}"></i>${c.label} <b>${fmtInt(cen[c.k])}</b></span>`).join("");
+
   // flags for the shader
   const f = flagAttr.array;
   f.fill(0);

@@ -61,6 +61,7 @@ function frame(t) {
   const pos = new Float32Array(n * 3);
   const watching = [];
   const sky = [];
+  const census = {};
   for (let i = 0; i < n; i++) {
     const p = ecfAt(satrecs[i], date, gm);
     if (!p) continue; // stays at origin = hidden inside the Earth
@@ -68,16 +69,22 @@ function frame(t) {
     if (observer) {
       const s = sats[i];
       if (!s.watcher && s.cat !== "station") {
+        // cheap horizon test for the census: (p - o) . up > 0
+        const o = observer;
+        const up = (p.x - o.ecf[0]) * o.up[0] + (p.y - o.ecf[1]) * o.up[1] + (p.z - o.ecf[2]) * o.up[2];
+        if (up <= 0) continue;
+        census[s.cat] = (census[s.cat] || 0) + 1;
         if (!skyOn) continue;
         const L = look(p);
         if (L.el > 0) sky.push(i, L.el, L.az);
         continue;
       }
       const L = look(p);
+      if (L.el > 0) census[s.cat] = (census[s.cat] || 0) + 1;
       if (L.el > 0) watching.push({ i, el: L.el, az: L.az, r: L.r, nadir: L.nadir, alt: L.alt, can: canImage(s, L) });
     }
   }
-  return { pos, watching, sky: skyOn ? new Float32Array(sky) : null };
+  return { pos, watching, census, sky: skyOn ? new Float32Array(sky) : null };
 }
 
 /** Upcoming windows in which each watcher can image the observer. */
@@ -208,8 +215,8 @@ function handle(m) {
   } else if (m.type === "sky") {
     skyOn = m.on;
   } else if (m.type === "frame") {
-    const { pos, watching, sky } = frame(m.t);
-    postMessage({ type: "frame", t: m.t, seq: m.seq, pos, watching, sky }, sky ? [pos.buffer, sky.buffer] : [pos.buffer]);
+    const { pos, watching, sky, census } = frame(m.t);
+    postMessage({ type: "frame", t: m.t, seq: m.seq, pos, watching, sky, census }, sky ? [pos.buffer, sky.buffer] : [pos.buffer]);
   } else if (m.type === "passes") {
     if (!observer) return;
     postMessage({ type: "passes", t: m.t, list: passes(m.t, m.hours || 24), key: m.key });
