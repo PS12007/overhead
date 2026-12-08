@@ -1317,6 +1317,12 @@ function goFind(i) {
 // ---------------------------------------------------------------------------
 // share card (1080x1350, the portrait size feeds like best)
 async function makeCard() {
+  // frame the shot on you, whatever the camera was doing, then put it back
+  const savedPos = camera.position.clone(), savedUp = camera.up.clone();
+  camera.up.set(0, 1, 0);
+  camera.position.copy(meGroup.position).normalize().multiplyScalar(isMobile ? 3.4 : 3.0);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
   composer.render();
   const snap = renderer.domElement; // read in the same task as the render
   const W = 1080, H = 1350;
@@ -1330,6 +1336,7 @@ async function makeCard() {
   const scale = Math.max(W / snap.width, (H * 0.8) / snap.height) * 1.25;
   const sw = W / scale, sh = H / scale;
   x.drawImage(snap, mx - sw / 2, my - sh * 0.42, sw, sh, 0, 0, W, H);
+  camera.position.copy(savedPos); camera.up.copy(savedUp); camera.lookAt(0, 0, 0);
   const g = x.createLinearGradient(0, H * 0.38, 0, H);
   g.addColorStop(0, "rgba(5,4,3,0)"); g.addColorStop(0.45, "rgba(5,4,3,.88)"); g.addColorStop(1, "rgba(5,4,3,.98)");
   x.fillStyle = g; x.fillRect(0, 0, W, H);
@@ -1348,7 +1355,7 @@ async function makeCard() {
   x.textBaseline = "alphabetic";
   goldText("Overhead", 64, 118, 84);
   x.font = "300 26px 'IBM Plex Mono'"; x.fillStyle = "#b9ab8a";
-  x.fillText(new Date(simNow()).toLocaleString([], tzo({ dateStyle: "medium", timeStyle: "short", timeZoneName: "short" })), 66, 166);
+  x.fillText(new Date(simNow()).toLocaleString([], tzo({ day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "short" })), 66, 166);
   // the number
   const n = $("n-watch").textContent;
   goldText(n, 60, 930, 300, false);
