@@ -69,6 +69,7 @@ const U = {
   uSun: { value: new THREE.Vector3(1, 0, 0) },
   uTheme: { value: 0 },
   uAssemble: { value: 0 },
+  uNear: { value: 1 },
 };
 
 const GLSL_HSV = /* glsl */ `
@@ -140,7 +141,7 @@ const halo = new THREE.Mesh(
     uniforms: U, side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: `varying vec3 vN; varying vec3 vW; void main(){ vN = normalize(normalMatrix*normal); vW = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position*1.16,1.); }`,
     fragmentShader: `${GLSL_HSV}
-      uniform float uTheme; uniform float uTime; uniform vec3 uSun; varying vec3 vN; varying vec3 vW;
+      uniform float uTheme; uniform float uTime; uniform vec3 uSun; uniform float uNear; varying vec3 vN; varying vec3 vW;
       void main(){
         // back faces: vN.z runs from about -0.5 at the planet's limb to 0 at the halo's edge
         float i = smoothstep(0.0, 0.5, -vN.z);
@@ -149,7 +150,7 @@ const halo = new THREE.Mesh(
         vec3 gold = mix(vec3(1.,.62,.2), vec3(1.,.9,.6), i);
         vec3 film = hsv2rgb(vec3(fract(i*0.9 + atan(vW.y, vW.x)*0.08 + uTime*0.02), .55, 1.));
         vec3 c = mix(gold, film, 0.35 + 0.65*uTheme);
-        gl_FragColor = vec4(c*i*lit*0.42, 1.);
+        gl_FragColor = vec4(c*i*lit*0.42*uNear, 1.);
       }`,
   })
 );
@@ -1106,6 +1107,74 @@ async function showEye(i) {
 }
 
 // ---------------------------------------------------------------------------
+// a small procedural spacecraft for the selected satellite (seen when riding along)
+const craft = (() => {
+  const g = new THREE.Group();
+  // output is linear (see renderer setup), so lit materials need generous light
+  const sunLight = new THREE.DirectionalLight(0xfff1d6, 9);
+  scene.add(sunLight, sunLight.target, new THREE.AmbientLight(0x8890b0, 2.2));
+  // gold multi-layer insulation: crinkly via a noise canvas
+  const foil = document.createElement("canvas");
+  foil.width = foil.height = 128;
+  const fx = foil.getContext("2d");
+  for (let k = 0; k < 900; k++) {
+    const v = 150 + Math.random() * 105;
+    fx.fillStyle = `rgb(${v},${v * 0.78},${v * 0.36})`;
+    fx.fillRect(Math.random() * 128, Math.random() * 128, 3 + Math.random() * 10, 2 + Math.random() * 6);
+  }
+  const foilTex = new THREE.CanvasTexture(foil);
+  foilTex.colorSpace = THREE.SRGBColorSpace;
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffd27a, map: foilTex, metalness: 0.85, roughness: 0.32, emissive: 0x5a3a0a, emissiveIntensity: 0.8 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1, 1), bodyMat);
+  g.add(body);
+  // solar wings with a cell grid
+  const cells = document.createElement("canvas");
+  cells.width = 256; cells.height = 64;
+  const cx2 = cells.getContext("2d");
+  const pg = cx2.createLinearGradient(0, 0, 256, 64);
+  pg.addColorStop(0, "#1b3f8f"); pg.addColorStop(0.5, "#3a6fd0"); pg.addColorStop(1, "#1b3f8f");
+  cx2.fillStyle = pg; cx2.fillRect(0, 0, 256, 64);
+  cx2.strokeStyle = "#9fc2ff"; cx2.lineWidth = 1;
+  for (let x = 0; x <= 256; x += 16) { cx2.beginPath(); cx2.moveTo(x, 0); cx2.lineTo(x, 64); cx2.stroke(); }
+  for (let y = 0; y <= 64; y += 16) { cx2.beginPath(); cx2.moveTo(0, y); cx2.lineTo(256, y); cx2.stroke(); }
+  const panelMat = new THREE.MeshStandardMaterial({ map: Object.assign(new THREE.CanvasTexture(cells), { colorSpace: THREE.SRGBColorSpace }), metalness: 0.6, roughness: 0.25, emissive: 0x1a3370, emissiveIntensity: 0.9, side: THREE.DoubleSide });
+  const wingGeo = new THREE.BoxGeometry(0.06, 4, 1.1);
+  const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 6.5, 6), new THREE.MeshStandardMaterial({ color: 0x999999, metalness: 0.9, roughness: 0.4 }));
+  g.add(strut);
+  [-1, 1].forEach((sgn) => { const w = new THREE.Mesh(wingGeo, panelMat); w.position.y = sgn * 2.6; g.add(w); });
+  // camera lens pointing down (-z in local frame = towards Earth)
+  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 0.5, 20), new THREE.MeshStandardMaterial({ color: 0x111111, metalness: 0.95, roughness: 0.1 }));
+  lens.rotation.x = Math.PI / 2; lens.position.z = -0.7;
+  g.add(lens);
+  const glass = new THREE.Mesh(new THREE.CircleGeometry(0.28, 20), new THREE.MeshBasicMaterial({ color: 0x5ab8ff }));
+  glass.position.z = -0.96; glass.rotation.y = Math.PI;
+  g.add(glass);
+  g.visible = false;
+  scene.add(g);
+  return { g, sunLight, wings: g.children.filter((c) => c.geometry === wingGeo) };
+})();
+const _cx = new THREE.Vector3(), _cy = new THREE.Vector3(), _cz = new THREE.Vector3(), _m4 = new THREE.Matrix4();
+function updateCraft() {
+  const near = sel >= 0 && frameA && frameB && (riding || camera.position.distanceTo(satPos(sel)) < 0.6);
+  craft.g.visible = !!near;
+  if (!near) return;
+  const p = satPos(sel);
+  const k = sel * 3, a = frameA.pos, b = frameB.pos;
+  _cx.set(b[k] - a[k], b[k + 1] - a[k + 1], b[k + 2] - a[k + 2]).normalize(); // along-track
+  _cz.copy(p).normalize();                                                    // up (lens faces -z = down)
+  _cy.crossVectors(_cz, _cx).normalize();
+  _cx.crossVectors(_cy, _cz);
+  _m4.makeBasis(_cx, _cy, _cz);
+  craft.g.position.copy(p);
+  craft.g.quaternion.setFromRotationMatrix(_m4);
+  const scale = meta[sel].cat === "station" ? 0.008 : 0.0055; // exaggerated ~20x so you can see it
+  craft.g.scale.setScalar(scale);
+  craft.wings.forEach((w) => (w.scale.z = meta[sel].cat === "station" ? 2.2 : 1));
+  craft.sunLight.position.copy(p).add(U.uSun.value.clone().multiplyScalar(5));
+  craft.sunLight.target.position.copy(p);
+}
+
+// ---------------------------------------------------------------------------
 // ride along: camera flies with the selected satellite
 let riding = false;
 const _vel = new THREE.Vector3(), _up = new THREE.Vector3(), _look = new THREE.Vector3();
@@ -1615,6 +1684,8 @@ function tick(now) {
   updateLabels();
   stepFlight(now);
   stepRide();
+  updateCraft();
+  U.uNear.value = THREE.MathUtils.clamp((camera.position.length() - 1.08) / 1.2, 0.12, 1);
   meRing.scale.setScalar(1 + 0.05 * Math.sin(U.uTime.value * 3));
   if (!riding) { camera.up.set(0, 1, 0); controls.update(); }
   composer.render();
