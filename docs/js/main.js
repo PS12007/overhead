@@ -882,6 +882,7 @@ function updateWatchers() {
   const f = flagAttr.array;
   f.fill(0);
   if (freshOn) meta.forEach((m, i) => { if (m.fresh) f[i] = 3; });
+  if (highlight) for (const i of highlight) f[i] = 3;
   w.forEach((x) => { if (x.photo) f[x.i] = 1; });
   if (sel >= 0) f[sel] = 2;
   flagAttr.needsUpdate = true;
@@ -895,6 +896,7 @@ function updateFlagsOnly() {
   const f = flagAttr.array;
   f.fill(0);
   if (freshOn) meta.forEach((m, i) => { if (m.fresh) f[i] = 3; });
+  if (highlight) for (const i of highlight) f[i] = 3;
   if (sel >= 0) f[sel] = 2;
   flagAttr.needsUpdate = true;
 }
@@ -1277,7 +1279,10 @@ findQ.oninput = () => {
   const q = findQ.value.trim().toUpperCase();
   findRes.innerHTML = "";
   findHits = [];
+  highlight = null;
   if (!q) return;
+  const yr = q.match(/^(19[5-9]\d|20[0-2]\d)$/);
+  if (yr) return yearMode(yr[1]);
   const exact = [], starts = [], has = [];
   for (const s of meta) {
     const n = s.name.toUpperCase();
@@ -1305,6 +1310,32 @@ findQ.onkeydown = (e) => {
   }
   if (e.key === "Escape") closeFind();
 };
+// "born in 1998?": everything in the map launched that year, sparkling on the globe
+const RANK = ["station", "science", "spy", "imaging", "weather", "navigation", "military", "classified", "comms", "other", "starlink", "debris"];
+function yearMode(year) {
+  const hits = meta.map((s, i) => ({ s, i })).filter(({ s }) => (s.cospar || "").startsWith(year + "-"));
+  const debris = hits.filter(({ s }) => s.cat === "debris").length;
+  highlight = new Set(hits.map((h) => h.i));
+  const sum = document.createElement("div");
+  sum.className = "year-sum";
+  const live = hits.length - debris;
+  sum.innerHTML = hits.length
+    ? `<em>${fmtInt(hits.length)}</em> object${hits.length > 1 ? "s" : ""} launched in ${year} ${hits.length > 1 ? "are" : "is"} still up there${debris ? `, ${fmtInt(debris)} of them debris` : ""}. They're sparkling on the globe.<small>${live ? `oldest-surviving working hardware from your year, still circling ~16 times a day` : "all of it wreckage"} · press Esc to clear</small>`
+    : `Nothing launched in ${year} is in this map.<small>It tracks active satellites and the big debris clouds; long-dead satellites from ${year} may still be up there, just not shown.</small>`;
+  findRes.appendChild(sum);
+  hits.sort((a, b) => RANK.indexOf(a.s.cat) - RANK.indexOf(b.s.cat) || (a.s.cospar < b.s.cospar ? -1 : 1));
+  findHits = hits.filter((h) => h.s.cat !== "debris").slice(0, 7).map((h) => h.s);
+  findHl = 0;
+  findHits.forEach((s, k) => {
+    const b = document.createElement("button");
+    if (k === 0) b.className = "hl";
+    b.innerHTML = `<span class="sw" style="background:${colorOf(s)}"></span><span>${s.name}</span><small>${catOf(s).label} · ${s.cospar}</small>`;
+    b.onclick = () => goFind(s.i);
+    findRes.appendChild(b);
+  });
+}
+let highlight = null;
+
 function goFind(i) {
   closeFind();
   const c = catIndex[meta[i].cat] ?? catIndex.other;
@@ -1552,7 +1583,7 @@ $("about-close").onclick = () => $("about").classList.add("hidden");
 $("about").onclick = (e) => { if (e.target === $("about")) $("about").classList.add("hidden"); };
 addEventListener("keydown", (e) => {
   if (e.key === "/" && document.activeElement.tagName !== "INPUT") { e.preventDefault(); openFind(); return; }
-  if (e.key === "Escape") { closeFind(); if (riding) setRide(false); $("about").classList.add("hidden"); $("share").classList.add("hidden"); if (skyOpen) $("sky-close").click(); else if (sel >= 0) $("sat-close").click(); }
+  if (e.key === "Escape") { if (findBox.classList.contains("hidden")) highlight = null; closeFind(); if (riding) setRide(false); $("about").classList.add("hidden"); $("share").classList.add("hidden"); if (skyOpen) $("sky-close").click(); else if (sel >= 0) $("sat-close").click(); }
 });
 addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight;
