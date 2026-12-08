@@ -717,7 +717,7 @@ function downloadIcs(v) {
     `LOCATION:${esc(me.label)}`, `URL:${url}`,
     "BEGIN:VALARM", "TRIGGER:-PT5M", "ACTION:DISPLAY", `DESCRIPTION:${esc(`${name} in 5 minutes: look ${G.compass(v.azStart)}`)}`, "END:VALARM",
     "END:VEVENT", "END:VCALENDAR",
-  ].join("\r\n");
+  ].join("\r\n") + "\r\n";
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([ics], { type: "text/calendar" }));
   a.download = `${name.replace(/\W+/g, "-").toLowerCase()}-pass.ics`;
