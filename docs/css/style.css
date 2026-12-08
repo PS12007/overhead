@@ -200,7 +200,11 @@ em { font-style: italic; }
   .panel h2 { font-size: 28px; }
   .big { margin: 4px 0; }
   .big-l { font-size: 17px; }
-  .panel.sat { z-index: 7; max-height: 62vh; }
+  .panel.sat { z-index: 7; max-height: 62vh; display: flex; flex-direction: column; }
+  .panel.sat > * { flex-shrink: 0; }
+  .panel.sat .stats, .panel.sat .sat-note, .panel.sat .sat-actions { order: 2; }
+  .panel.sat .sat-actions { margin-top: 10px; }
+  .panel.sat .sat-status { align-self: flex-start; }
   .legend { display: none; }
   .themes { right: 10px; bottom: 14px; }
   .big-n { font-size: 60px; }

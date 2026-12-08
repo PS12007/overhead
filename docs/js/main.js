@@ -369,6 +369,12 @@ function satPos(i, out = new THREE.Vector3()) {
 // time
 let warp = 1, simAnchor = Date.now(), realAnchor = performance.now();
 const simNow = () => simAnchor + (performance.now() - realAnchor) * warp;
+/** jump simulated time to t (ms), keeping the current speed */
+function jumpTo(t) {
+  simAnchor = t;
+  realAnchor = performance.now();
+  flushFrames();
+}
 function setWarp(w, live = false) {
   simAnchor = live ? Date.now() : simNow();
   realAnchor = performance.now();
@@ -846,6 +852,15 @@ function updateSatPanel() {
   else if (w && canPhoto(s, w, sunEl)) { st.textContent = `● Can photograph you now · ${Math.round(w.el)}° up, ${G.compass(w.az)}`; st.classList.add(s.cat === "spy" ? "spy" : "can"); }
   else if (w && w.can) st.textContent = `Overhead, but it's dark: optical camera blind`;
   else if (w) st.textContent = `Above your horizon · ${Math.round(w.el)}° up, ${G.compass(w.az)}`;
+  const npj = me && passes.find((q) => q.i === sel && q.start > simNow() + 30e3);
+  $("btn-jump").classList.toggle("hidden", !npj);
+  if (npj) $("btn-jump").onclick = () => {
+    jumpTo(npj.tBest - 45e3);
+    if (warp > 60) setWarp(1);
+    if (me) flyTo(meGroup.position.clone(), isMobile ? 4 : 3.1, 1400);
+    toast(`Jumped to ${fmtClock(new Date(npj.tBest))}: ${meta[sel].name} passes ${Math.round(npj.el)}° up. Press Now to return.`, 6000);
+  };
+  if (!me || w) { /* status set above */ }
   else {
     const np = passes.find((q) => q.i === sel && q.end >= simNow());
     st.textContent = np ? `Next pass over you in ${G.fmtDuration((np.start - simNow()) / 1000)}` : (s.watcher ? "Below your horizon" : "Below your horizon");
