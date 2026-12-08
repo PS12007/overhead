@@ -534,7 +534,17 @@ function fmtGsd(m) {
 }
 function catOf(s) { return CATS[catIndex[s.cat] ?? catIndex.other]; }
 function colorOf(s) { return s.kind === "radar" && s.cat === "imaging" ? RADAR_COLOR : catOf(s).color; }
-function fmtClock(d) { return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
+// times are shown in the *location's* timezone (tz-lookup, offline, loaded on demand)
+const tzo = (o = {}) => (me?.tz ? { ...o, timeZone: me.tz } : o);
+function fmtClock(d) { return d.toLocaleTimeString([], tzo({ hour: "2-digit", minute: "2-digit" })); }
+const dayKey = (d) => d.toLocaleDateString("en-CA", tzo());
+const hourAt = (d) => +d.toLocaleString("en-US", tzo({ hour: "numeric", hourCycle: "h23" }));
+async function lookupTz(lat, lon) {
+  try {
+    const mod = await import("https://cdn.jsdelivr.net/npm/tz-lookup@6.1.25/+esm");
+    return (mod.default || mod)(lat, lon);
+  } catch { return null; }
+}
 
 /** "can photograph you right now" also needs light for optical cameras */
 function canPhoto(s, w, sunEl) {
@@ -576,7 +586,9 @@ let freshOn = false;
 // ---------------------------------------------------------------------------
 // location
 async function setLocation(lat, lon, label) {
-  me = { lat, lon, label: label || `${lat.toFixed(2)}°, ${lon.toFixed(2)}°` };
+  me = { lat, lon, label: label || `${lat.toFixed(2)}°, ${lon.toFixed(2)}°`, tz: null };
+  const mine = me;
+  lookupTz(lat, lon).then((tz) => { if (mine === me && tz) { me.tz = tz; renderTimeline(); } });
   worker.postMessage({ type: "observer", lat, lon });
   passWorker.postMessage({ type: "observer", lat, lon });
   const p = new THREE.Vector3(...G.latLonToScene(lat, lon, 1.003));
@@ -660,7 +672,7 @@ let pastStat = null;
 let visible = [], visibleReady = false;
 function fmtWhen(t) {
   const d = new Date(t), now = new Date(simNow());
-  const day = d.toDateString() === now.toDateString() ? (d.getHours() >= 17 ? "Tonight" : "Today") : d.toDateString() === new Date(now.getTime() + 86400e3).toDateString() ? "Tomorrow" : d.toLocaleDateString([], { weekday: "short" });
+  const day = dayKey(d) === dayKey(now) ? (hourAt(d) >= 17 ? "Tonight" : "Today") : dayKey(d) === dayKey(new Date(now.getTime() + 86400e3)) ? "Tomorrow" : d.toLocaleDateString([], tzo({ weekday: "short" }));
   return `${day} ${fmtClock(d)}`;
 }
 function renderLookup() {
@@ -990,7 +1002,7 @@ async function showEye(i) {
       scenes.forEach((sc) => views.push({
         label: sc.clear ? "Latest clear photo" : `Latest photo${(sc.cloud ?? 0) > 60 ? " (cloudy)" : " of you"}`,
         kind: "img", url: sc.url, credit: credit.pc,
-        tag: `<b>${own ? s.name : sc.platform}</b> · ${sc.when.toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} · ${Math.round(sc.cloud ?? 0)}% cloud · ${sc.widthKm.toFixed(1)} km across`,
+        tag: `<b>${own ? s.name : sc.platform}</b> · ${sc.when.toLocaleString([], tzo({ dateStyle: "medium", timeStyle: "short" }))} · ${Math.round(sc.cloud ?? 0)}% cloud · ${sc.widthKm.toFixed(1)} km across`,
         meta: `${Math.round((Date.now() - sc.when) / 86400e3)} days ago`,
       }));
     } else if (s.imagery === "modis" || s.imagery === "viirs") {
@@ -1008,7 +1020,7 @@ async function showEye(i) {
       if (token !== eyeToken) return;
       (latest ? [latest] : []).forEach((sc) => views.push({
         label: "Its view, minutes ago", kind: "img", url: sc.url, credit: credit.gibs,
-        tag: `<b>${s.name}</b> · ${sc.when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} (${Math.round((Date.now() - sc.when) / 60e3)} min ago) · ${Math.round(sc.widthKm)} km across`, meta: "near-live",
+        tag: `<b>${s.name}</b> · ${fmtClock(sc.when)} (${Math.round((Date.now() - sc.when) / 60e3)} min ago) · ${Math.round(sc.widthKm)} km across`, meta: "near-live",
       }));
     }
   } catch (err) {
@@ -1221,7 +1233,7 @@ async function makeCard() {
   x.textBaseline = "alphabetic";
   goldText("Overhead", 64, 118, 84);
   x.font = "300 26px 'IBM Plex Mono'"; x.fillStyle = "#b9ab8a";
-  x.fillText(new Date(simNow()).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }), 66, 166);
+  x.fillText(new Date(simNow()).toLocaleString([], tzo({ dateStyle: "medium", timeStyle: "short", timeZoneName: "short" })), 66, 166);
   // the number
   const n = $("n-watch").textContent;
   goldText(n, 60, 930, 300, false);
@@ -1586,8 +1598,8 @@ function tick(now) {
 
   if (now - uiClock > 250) {
     uiClock = now;
-    $("clock-time").textContent = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-    $("clock-date").textContent = date.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
+    $("clock-time").textContent = date.toLocaleTimeString([], tzo({ hour: "2-digit", minute: "2-digit", second: "2-digit" }));
+    $("clock-date").textContent = date.toLocaleDateString([], tzo({ day: "numeric", month: "short", year: "numeric" })) + (me?.tz && me.tz !== Intl.DateTimeFormat().resolvedOptions().timeZone ? ` · ${me.tz.split("/").pop().replace(/_/g, " ")} time` : "");
     const live = warp === 1 && Math.abs(sim - Date.now()) < 5000;
     const mode = $("clock-mode");
     mode.textContent = live ? "LIVE" : `${warp}× ${sim > Date.now() ? "AHEAD" : "BEHIND"}`;
