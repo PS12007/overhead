@@ -194,6 +194,9 @@ SENSORS = [
 KH11 = {"USA 186", "USA 224", "USA 245", "USA 290", "USA 314", "USA 338"}
 
 
+DISPLAY_NAMES = {"HST": "HUBBLE SPACE TELESCOPE (HST)"}
+
+
 def classify_sensor(name: str):
     for pat, label, kind, gsd, swath, regard, imagery, op, note in SENSORS:
         if re.search(pat, name):
@@ -223,7 +226,8 @@ def main() -> None:
             # two crewed stations get the "station" category
             if cat == "station" and not re.match(r"^(ISS|CSS) \(", o["OBJECT_NAME"]):
                 continue
-            sats[nid] = dict(id=nid, name=o["OBJECT_NAME"].strip(), cat=cat, omm=o, src="celestrak")
+            name = DISPLAY_NAMES.get(o["OBJECT_NAME"].strip(), o["OBJECT_NAME"].strip())
+            sats[nid] = dict(id=nid, name=name, cat=cat, omm=o, src="celestrak")
             n += 1
         print(f"{group:14s} +{n:6d}  total {len(sats)}")
         time.sleep(0.5)

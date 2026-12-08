@@ -7,7 +7,8 @@ import { RE, sunElevation } from "./geo.js";
 const D2R = Math.PI / 180;
 let sats = [];        // {i, id, name, cat, rec, regard, watcher, geo}
 let satrecs = [];
-let observer = null;  // {lat, lon, h, ecf:[x,y,z], up, east, north}
+let observer = null;
+let skyOn = false; // when the sky dome is open, report every object above the horizon  // {lat, lon, h, ecf:[x,y,z], up, east, north}
 
 function buildOmm(s, fields) {
   const o = { OBJECT_NAME: s.name, OBJECT_ID: s.cospar || "", NORAD_CAT_ID: s.id,
@@ -59,18 +60,24 @@ function frame(t) {
   const n = sats.length;
   const pos = new Float32Array(n * 3);
   const watching = [];
+  const sky = [];
   for (let i = 0; i < n; i++) {
     const p = ecfAt(satrecs[i], date, gm);
     if (!p) continue; // stays at origin = hidden inside the Earth
     pos[i * 3] = p.x / RE; pos[i * 3 + 1] = p.z / RE; pos[i * 3 + 2] = -p.y / RE;
     if (observer) {
       const s = sats[i];
-      if (!s.watcher && s.cat !== "station") continue;
+      if (!s.watcher && s.cat !== "station") {
+        if (!skyOn) continue;
+        const L = look(p);
+        if (L.el > 0) sky.push(i, L.el, L.az);
+        continue;
+      }
       const L = look(p);
       if (L.el > 0) watching.push({ i, el: L.el, az: L.az, r: L.r, nadir: L.nadir, alt: L.alt, can: canImage(s, L) });
     }
   }
-  return { pos, watching };
+  return { pos, watching, sky: skyOn ? new Float32Array(sky) : null };
 }
 
 /** Upcoming windows in which each watcher can image the observer. */
@@ -166,9 +173,11 @@ async function init(m) {
 function handle(m) {
   if (m.type === "observer") {
     setObserver(m.lat, m.lon, m.h || 0);
+  } else if (m.type === "sky") {
+    skyOn = m.on;
   } else if (m.type === "frame") {
-    const { pos, watching } = frame(m.t);
-    postMessage({ type: "frame", t: m.t, seq: m.seq, pos, watching }, [pos.buffer]);
+    const { pos, watching, sky } = frame(m.t);
+    postMessage({ type: "frame", t: m.t, seq: m.seq, pos, watching, sky }, sky ? [pos.buffer, sky.buffer] : [pos.buffer]);
   } else if (m.type === "passes") {
     if (!observer) return;
     postMessage({ type: "passes", t: m.t, list: passes(m.t, m.hours || 24), key: m.key });

@@ -74,6 +74,7 @@
       <span class="big-l">satellites can<br>photograph you <em>right now</em></span>
     </div>
     <div class="sky-line" id="sky-line"></div>
+    <div class="past hidden" id="past"><span class="past-n" id="past-n">0</span><span class="past-l">different satellites could have photographed you <em>in the last 24 hours</em><small id="past-sub"></small></span></div>
     <div class="cards">
       <div class="card spy" id="card-spy">
         <div class="card-k">Next spy satellite</div>
@@ -132,7 +133,7 @@
 <!-- sky dome -->
 <div class="sky hidden" id="sky">
   <canvas id="sky-canvas" width="720" height="720"></canvas>
-  <div class="sky-cap">Your sky, live. Centre = straight up. Rim = horizon. <button class="btn ghost small" id="sky-close">Close</button></div>
+  <div class="sky-cap"><span>Your sky, live: <span id="sky-count"></span>. Centre = straight up, rim = horizon. Try 60×.</span> <button class="btn ghost small" id="sky-close">Close</button></div>
 </div>
 
 <!-- bottom: legend / filters -->

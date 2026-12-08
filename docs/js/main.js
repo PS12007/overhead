@@ -621,15 +621,26 @@ $("btn-move").onclick = () => {
 
 // ---------------------------------------------------------------------------
 // passes (next 24 h)
-let passes = [], passBase = 0;
+let passes = [], pastPasses = [], passBase = 0;
+/** "in the last 24 hours, N different satellites could have photographed you" */
+function updatePast() {
+  const ids = new Set(pastPasses.filter((p) => { const s = meta[p.i]; return s.kind === "radar" || s.kind === "military" || s.kind === "spy" ? true : p.sun > 0; }).map((p) => p.i));
+  const spies = new Set(pastPasses.filter((p) => meta[p.i].cat === "spy").map((p) => p.i));
+  pastStat = { n: ids.size, spies: spies.size, passes: pastPasses.length };
+  $("past-n").textContent = ids.size;
+  $("past-sub").textContent = `${pastPasses.length} passes${spies.size ? `, including ${spies.size} spy satellite${spies.size > 1 ? "s" : ""}` : ""}`;
+  $("past").classList.remove("hidden");
+}
+let pastStat = null;
 function requestPasses() {
   if (!me) return;
   passBase = simNow();
   passes = [];
+  pastPasses = [];
   $("pass-progress").textContent = "0%";
   $("spy-next").textContent = "computing…";
   $("wave-next").textContent = "computing…";
-  passWorker.postMessage({ type: "passes", t: passBase, hours: 24 });
+  passWorker.postMessage({ type: "passes", t: passBase - 24 * 3600e3, hours: 48, key: passBase });
 }
 
 function renderTimeline() {
@@ -1078,6 +1089,7 @@ async function makeCard() {
   if (spy) line("next spy sat", `${meta[spy.i].name} in ${G.fmtDuration((spy.start - simNow()) / 1000)}`, "#ff6b5e");
   const sharp = linkSet.map((i) => meta[i]).filter((s) => s.gsd != null).sort((a, b) => a.gsd - b.gsd)[0];
   if (sharp) line("sharpest on me", `${sharp.name.slice(0, 22)} · ${fmtGsd(sharp.gsd)}`);
+  if (pastStat) line("last 24 hours", `${pastStat.n} different satellites could`, "#f3c969");
   line("overhead now", `${watchingNow.length} imaging & weather sats`);
   x.font = "300 24px 'IBM Plex Mono'"; x.fillStyle = "#6f6450";
   x.fillText("who's watching you?  ps12007.github.io/overhead", 66, H - 56);
@@ -1103,40 +1115,77 @@ $("share-link").onclick = async () => {
 $("share-close").onclick = () => $("share").classList.add("hidden");
 
 // ---------------------------------------------------------------------------
-// sky dome view
+// sky dome view: everything above your horizon, with fading trails
 let skyOpen = false;
-$("btn-sky").onclick = () => { skyOpen = true; $("sky").classList.remove("hidden"); };
-$("sky-close").onclick = () => { skyOpen = false; $("sky").classList.add("hidden"); };
+const skyTrails = new Map(); // i -> [[x,y], ...]
+$("btn-sky").onclick = () => { skyOpen = true; skyTrails.clear(); worker.postMessage({ type: "sky", on: true }); $("sky").classList.remove("hidden"); };
+$("sky-close").onclick = () => { skyOpen = false; worker.postMessage({ type: "sky", on: false }); $("sky").classList.add("hidden"); };
 function drawSky() {
   const c = $("sky-canvas"), ctx = c.getContext("2d");
-  const W = c.width, R = W / 2 - 30, cx = W / 2, cy = W / 2;
+  const W = c.width, R = W / 2 - 34, cx = W / 2, cy = W / 2;
+  const toXY = (el, az) => { const r = R * (1 - el / 90), a = (az * Math.PI) / 180; return [cx + r * Math.sin(a), cy - r * Math.cos(a)]; };
   ctx.clearRect(0, 0, W, W);
-  ctx.strokeStyle = "rgba(243,201,105,.18)";
-  ctx.lineWidth = 1;
+  const bg = ctx.createRadialGradient(cx, cy, 0, cx, cy, R);
+  bg.addColorStop(0, "rgba(20,26,60,.55)"); bg.addColorStop(1, "rgba(8,8,16,.2)");
+  ctx.fillStyle = bg; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = "rgba(243,201,105,.16)"; ctx.lineWidth = 1;
   [0, 30, 60].forEach((el) => { ctx.beginPath(); ctx.arc(cx, cy, R * (1 - el / 90), 0, Math.PI * 2); ctx.stroke(); });
-  for (let a = 0; a < 360; a += 45) { ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + R * Math.sin((a * Math.PI) / 180), cy - R * Math.cos((a * Math.PI) / 180)); ctx.stroke(); }
-  ctx.fillStyle = "rgba(243,201,105,.8)";
-  ctx.font = "14px 'IBM Plex Mono'";
-  ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ["N", "E", "S", "W"].forEach((d, k) => ctx.fillText(d, cx + (R + 16) * Math.sin((k * Math.PI) / 2), cy - (R + 16) * Math.cos((k * Math.PI) / 2)));
-  const sunEl = G.sunElevation(me.lat, me.lon, new Date(simNow()));
-  watchingNow.forEach((x) => {
+  for (let a = 0; a < 360; a += 45) { const [x, y] = toXY(0, a); ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke(); }
+  ctx.fillStyle = "rgba(243,201,105,.85)"; ctx.font = "15px 'IBM Plex Mono'"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ["N", "E", "S", "W"].forEach((d, k) => { const [x, y] = toXY(-9, k * 90); ctx.fillText(d, x, y); });
+  ctx.fillStyle = "rgba(185,171,138,.5)"; ctx.font = "11px 'IBM Plex Mono'";
+  [30, 60].forEach((el) => ctx.fillText(`${el}°`, cx + 12, cy - R * (1 - el / 90) + 9));
+  // sun
+  const date = new Date(simNow());
+  const sEcf = G.sunEcf(date), up = G.upVec(me.lat, me.lon);
+  const sunEl = Math.asin(sEcf[0] * up[0] + sEcf[1] * up[1] + sEcf[2] * up[2]) * 180 / Math.PI;
+  if (sunEl > -1) {
+    const la = me.lat * Math.PI / 180, lo = me.lon * Math.PI / 180;
+    const east = [-Math.sin(lo), Math.cos(lo), 0], north = [-Math.sin(la) * Math.cos(lo), -Math.sin(la) * Math.sin(lo), Math.cos(la)];
+    const az = (Math.atan2(sEcf[0] * east[0] + sEcf[1] * east[1], sEcf[0] * north[0] + sEcf[1] * north[1] + sEcf[2] * north[2]) * 180 / Math.PI + 360) % 360;
+    const [x, y] = toXY(Math.max(0, sunEl), az);
+    const g = ctx.createRadialGradient(x, y, 0, x, y, 40);
+    g.addColorStop(0, "rgba(255,231,163,.95)"); g.addColorStop(0.25, "rgba(243,201,105,.5)"); g.addColorStop(1, "rgba(243,201,105,0)");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 40, 0, Math.PI * 2); ctx.fill();
+  }
+  // everything else in the sky, small
+  const pts = [];
+  const sky = frameA?.sky;
+  if (sky) for (let k = 0; k < sky.length; k += 3) pts.push({ i: sky[k], el: sky[k + 1], az: sky[k + 2], minor: true });
+  watchingNow.forEach((x) => pts.push(x));
+  const seen = new Set();
+  for (const x of pts) {
     const s = meta[x.i];
-    const r = R * (1 - x.el / 90);
-    const px = cx + r * Math.sin((x.az * Math.PI) / 180), py = cy - r * Math.cos((x.az * Math.PI) / 180);
-    const photo = canPhoto(s, x, sunEl);
+    if (!catOn[catIndex[s.cat] ?? catIndex.other]) continue;
+    const [px, py] = toXY(x.el, x.az);
+    seen.add(x.i);
+    let tr = skyTrails.get(x.i);
+    if (!tr) skyTrails.set(x.i, (tr = []));
+    const lastP = tr[tr.length - 1];
+    if (!lastP || Math.hypot(lastP[0] - px, lastP[1] - py) > 1.5) { tr.push([px, py]); if (tr.length > 24) tr.shift(); }
     const col = colorOf(s);
-    ctx.fillStyle = col;
-    ctx.shadowColor = col; ctx.shadowBlur = photo ? 16 : 6;
-    ctx.beginPath(); ctx.arc(px, py, photo ? 5 : 3, 0, Math.PI * 2); ctx.fill();
-    ctx.shadowBlur = 0;
-    if (photo || s.cat === "spy" || s.cat === "station") {
-      ctx.fillStyle = "rgba(244,234,210,.85)";
-      ctx.font = "11px 'IBM Plex Mono'";
-      ctx.textAlign = "left";
-      ctx.fillText(s.name, px + 8, py);
+    if (tr.length > 1) {
+      ctx.strokeStyle = col; ctx.lineWidth = x.minor ? 0.8 : 1.6;
+      for (let k = 1; k < tr.length; k++) {
+        if (Math.hypot(tr[k][0] - tr[k - 1][0], tr[k][1] - tr[k - 1][1]) > 60) continue; // jumped
+        ctx.globalAlpha = (k / tr.length) * (x.minor ? 0.35 : 0.8);
+        ctx.beginPath(); ctx.moveTo(tr[k - 1][0], tr[k - 1][1]); ctx.lineTo(tr[k][0], tr[k][1]); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
     }
-  });
+    const photo = !x.minor && canPhoto(s, x, sunEl);
+    ctx.fillStyle = col;
+    ctx.shadowColor = col; ctx.shadowBlur = photo ? 18 : x.minor ? 0 : 6;
+    ctx.beginPath(); ctx.arc(px, py, photo ? 5.5 : x.minor ? 1.6 : 3.2, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
+    if (!x.minor && (photo || s.cat === "spy" || s.cat === "station" || x.el > 35)) {
+      ctx.fillStyle = s.cat === "spy" ? "#ff6b5e" : "rgba(244,234,210,.9)";
+      ctx.font = `${photo ? 12 : 11}px 'IBM Plex Mono'`; ctx.textAlign = "left";
+      ctx.fillText(s.name, px + 9, py);
+    }
+  }
+  for (const k of skyTrails.keys()) if (!seen.has(k)) skyTrails.delete(k);
+  $("sky-count").textContent = `${pts.length} objects above you`;
 }
 
 // ---------------------------------------------------------------------------
@@ -1249,8 +1298,10 @@ worker.onmessage = (e) => {
     queue.push(m);
     queue.sort((a, b) => a.t - b.t);
   } else if (m.type === "passes") {
-    if (m.t !== passBase) return;
-    passes = m.list;
+    if (m.key !== passBase) return;
+    pastPasses = m.list.filter((p) => p.end < passBase);
+    passes = m.list.filter((p) => p.end >= passBase);
+    updatePast();
     renderTimeline();
     updateCards();
   } else if (m.type === "progress") {
@@ -1275,7 +1326,7 @@ passWorker.postMessage({ type: "init", url: dataUrl });
 
 // ---------------------------------------------------------------------------
 // main loop
-let last = performance.now(), uiClock = 0, t0 = performance.now();
+let last = performance.now(), uiClock = 0, skyClock = 0, t0 = performance.now();
 let lastA = null, lastB = null;
 function tick(now) {
   requestAnimationFrame(tick);
@@ -1325,8 +1376,8 @@ function tick(now) {
     mode.className = live ? "live" : "warped";
     if (me) { updateWatchers(); updateCards(); }
     updateSatPanel();
-    if (skyOpen && me) drawSky();
   }
+  if (skyOpen && me && now - skyClock > 100) { skyClock = now; drawSky(); }
   updateLinks();
   updateFootprint();
   updateHover(now);

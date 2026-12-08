@@ -229,3 +229,9 @@ em { font-style: italic; }
 .find .sw { width: 8px; height: 8px; border-radius: 50%; }
 .find small { color: var(--ink-3); }
 .riding .panel.you, .riding .legend, .riding .brand { opacity: 0.15; transition: opacity 0.6s; }
+
+.past { display: flex; align-items: center; gap: 12px; margin: -4px 0 14px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: linear-gradient(90deg, rgba(243, 201, 105, 0.08), transparent); }
+.past-n { font-family: var(--serif); font-size: 40px; line-height: 0.9; color: var(--gold); font-variant-numeric: tabular-nums; }
+.past-l { font-size: 11px; line-height: 1.35; color: var(--ink-2); }
+.past-l em { color: var(--ink); font-style: normal; }
+.past-l small { display: block; color: var(--ink-3); margin-top: 2px; }
