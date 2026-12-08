@@ -45,6 +45,11 @@ GROUPS = [
     ("iridium-NEXT", "comms"),
     ("science", "science"),
     ("active", "other"),
+    # debris clouds from the big fragmentation events
+    ("fengyun-1c-debris", "debris"),   # 2007 Chinese anti-satellite test
+    ("cosmos-2251-debris", "debris"),  # 2009 collision with Iridium 33
+    ("iridium-33-debris", "debris"),
+    ("cosmos-1408-debris", "debris"),  # 2021 Russian anti-satellite test
 ]
 MCCANTS = "https://www.mmccants.org/tles/classfd.zip"
 

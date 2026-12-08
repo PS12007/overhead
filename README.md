@@ -2,6 +2,8 @@
 
 **Who's watching you, right now.**
 
+![Overhead: London, with Sentinel-2B's real photo of the Thames](docs/media/hero.jpg)
+
 Overhead puts all ~14,000 tracked satellites on a golden particle Earth, live. You tell it where you are and it works out:
 
 - **how many satellites can photograph you this minute.** A satellite counts when it's above your horizon, its camera can point at you, and (for optical cameras) it's daytime where you are.
@@ -12,6 +14,12 @@ Overhead puts all ~14,000 tracked satellites on a golden particle Earth, live. Y
 Everything runs in your browser. Your position isn't sent to any server of ours; imagery requests send the surrounding map area to NASA, Microsoft and Esri, the same way any web map does.
 
 **Live:** https://ps12007.github.io/overhead/ · jump straight to a place with `#@lat,lon`, e.g. [`#@51.5072,-0.1276`](https://ps12007.github.io/overhead/#@51.5072,-0.1276)
+
+| Riding along with a classified KH-11 (USA 245) | Prism theme at 600× | Your sky, live (Sydney) |
+|---|---|---|
+| ![ride](docs/media/ride.jpg) | ![prism](docs/media/prism.jpg) | ![sky](docs/media/sky.jpg) |
+
+**Also:** *Ride along* chase camera · *Spy mode* · press `/` to find any satellite · time warp up to 1 h/s · *Share my sky* makes a 1080×1350 card · *Alert me* pings you before a spy pass · "N different satellites could have photographed you in the last 24 hours".
 
 ## How it works
 

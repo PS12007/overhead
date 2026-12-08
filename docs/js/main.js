@@ -24,6 +24,7 @@ const CATS = [
   { k: "starlink", label: "Starlink", color: "#ffb562", size: 2.0 },
   { k: "science", label: "Science", color: "#f5f0a0", size: 3.4 },
   { k: "other", label: "Other", color: "#c9b991", size: 2.6 },
+  { k: "debris", label: "Debris", color: "#8f8a80", size: 1.6 },
 ];
 const RADAR_COLOR = "#c19bff";
 const catIndex = Object.fromEntries(CATS.map((c, i) => [c.k, i]));
@@ -41,7 +42,7 @@ renderer.setClearColor(0x050403, 1);
 renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.01, 400);
-camera.position.set(0.6, 1.6, 4.6);
+camera.position.set(1.5, 4.0, 11.5); // dollies in during the intro
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
@@ -327,7 +328,7 @@ function buildSats() {
           p = normalize(q)*length(p);
         }
         float on = uCatOn[int(aCat + .5)];
-        float starlink = step(7.5, aCat)*step(aCat, 8.5);
+        float starlink = step(7.5, aCat)*step(aCat, 8.5) + step(10.5, aCat);
         vA = (1.-aEnd) * on * (length(p) < .5 ? 0. : 1.) * (starlink > .5 ? .22 : .6);
         vC = aColor;
         gl_Position = projectionMatrix*modelViewMatrix*vec4(p,1.);
@@ -1448,4 +1449,13 @@ function findSat(q) {
 }
 window.overhead = { selectSat: (q) => { const i = findSat(q); if (i >= 0) selectSat(i); return i; }, meta: () => meta, setWarp, setLocation };
 
-buildEarth().then(() => { t0 = performance.now(); requestAnimationFrame(tick); });
+buildEarth().then(() => {
+  t0 = performance.now();
+  if (!location.hash) {
+    flyTo(new THREE.Vector3(0.6, 1.6, 4.6), 4.9, 4200);
+    setTimeout(() => { if (!me && !downAt) controls.autoRotate = true; }, 4300);
+  }
+  else camera.position.set(0.6, 1.6, 4.6);
+  controls.autoRotate = !location.hash;
+  requestAnimationFrame(tick);
+});
