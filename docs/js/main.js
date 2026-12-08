@@ -566,7 +566,7 @@ function buildLegend() {
     b.onclick = () => {
       freshOn = !freshOn;
       b.classList.toggle("on", freshOn);
-      if (freshOn) toast(`${fmtInt(nFresh)} objects launched in the last 30 days, sparkling. Fresh Starlink batches still fly in a line: a "train".`, 6000);
+      if (freshOn) toast(`${fmtInt(nFresh)} objects launched in the last 30 days, sparkling. Fresh batches (Starlink, China's Guowang "Hulianwang Digui"…) still fly in a line: a "train".`, 6000);
     };
     el.appendChild(b);
   }
