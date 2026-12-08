@@ -154,7 +154,7 @@ SENSORS = [
     # pattern, label, kind, gsd, swath, regard, imagery, operator, note
     (r"^SENTINEL-2", "Sentinel-2 MSI", "optical", 10, 290, 10.3, "sentinel-2", "ESA / Copernicus", "Free and open: the app shows its real latest photo of you."),
     (r"^LANDSAT [89]", "Landsat OLI", "optical", 15, 185, 7.5, "landsat", "NASA / USGS", "Free and open: the app shows its real latest photo of you."),
-    (r"^SENTINEL-1", "Sentinel-1 C-band radar", "radar", 5, 250, 25, None, "ESA / Copernicus", "Radar: sees through clouds and at night."),
+    (r"^SENTINEL-1", "Sentinel-1 C-band radar", "radar", 5, 250, 25, "sentinel-1", "ESA / Copernicus", "Radar: sees through clouds and at night. The app shows its real latest radar image of you."),
     (r"^SENTINEL-3", "Sentinel-3 OLCI", "optical", 300, 1270, 34, None, "ESA / EUMETSAT", "Ocean and land colour."),
     (r"^SENTINEL-5P", "Sentinel-5P TROPOMI", "atmosphere", 5500, 2600, 55, None, "ESA", "Maps air pollution, not pictures."),
     (r"^(AQUA|TERRA)\b", "MODIS", "optical", 250, 2330, 55, "modis", "NASA", "Photographs the whole planet every day."),

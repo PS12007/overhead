@@ -1012,7 +1012,31 @@ async function showEye(i) {
   const views = [];
   const credit = { pc: "Real image: Copernicus Sentinel-2 / USGS Landsat via Microsoft Planetary Computer (open data).", gibs: "Real image: NASA GIBS / Worldview.", esri: "Simulation: Esri World Imagery (Esri, Maxar, Earthstar Geographics) resampled to this satellite's resolution." };
   try {
-    if (s.imagery === "sentinel-2" || s.imagery === "landsat") {
+    if (s.imagery === "sentinel-1") {
+      showLoading(true, "searching the radar archive…");
+      const plat = s.name.toLowerCase().replace(/ .*/, "");
+      // radar swaths often clip a city: newest scene that fills the frame, own satellite first,
+      // then its twin(s); otherwise the fullest we saw
+      let pick = null, best = -1, own = true;
+      for (const filt of [(p) => (p.platform || "") === plat, null]) {
+        const cands = await IMG.realScenes("sentinel-1-rtc", me.lat, me.lon, filt, true);
+        for (const c of cands.slice(0, 5)) {
+          if (token !== eyeToken) return;
+          let f = 0;
+          try { f = await IMG.filled(c.url); } catch { /* next */ }
+          if (f > best) { best = f; pick = c; }
+          if (f > 0.97) break;
+        }
+        if (best > 0.97) break;
+      }
+      if (pick) own = pick.platform === plat;
+      if (token !== eyeToken) return;
+      (pick ? [pick] : cands.slice(0, 1)).forEach((sc) => views.push({
+        label: "Its latest radar image of you", kind: "img", url: sc.url, credit: "Real image: Copernicus Sentinel-1 radar (terrain-corrected) via Microsoft Planetary Computer. False colour: VV red, VH green, VV/VH blue; water is dark, buildings bright.",
+        tag: `<b>${own ? s.name : sc.platform.toUpperCase() + " (its twin)"}</b> · radar · ${sc.when.toLocaleString([], tzo({ dateStyle: "medium", timeStyle: "short" }))} · ${sc.widthKm.toFixed(0)} km across · works through cloud & at night`,
+        meta: `${Math.round((Date.now() - sc.when) / 86400e3)} days ago`,
+      }));
+    } else if (s.imagery === "sentinel-2" || s.imagery === "landsat") {
       const coll = s.imagery === "sentinel-2" ? "sentinel-2-l2a" : "landsat-c2-l2";
       const plat = s.name.replace(/^SENTINEL-2/, "Sentinel-2").replace(/^LANDSAT /, "landsat-");
       showLoading(true, "searching the archive…");

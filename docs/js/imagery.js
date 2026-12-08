@@ -40,6 +40,11 @@ function loadImage(url) {
 }
 
 const PC_RENDER = {
+  // radar backscatter as false colour: VV red, VH green, VV/VH blue (water dark, cities bright)
+  "sentinel-1-rtc": {
+    half: 4.0,
+    q: "expression=" + encodeURIComponent("vv;vh;vv/vh") + "&rescale=0,0.7&rescale=0,0.14&rescale=0,24&asset_as_band=true&nodata=-32768",
+  },
   "sentinel-2-l2a": { half: 2.56, q: "assets=visual&nodata=0" },
   "landsat-c2-l2": {
     half: 4.0,
@@ -47,11 +52,42 @@ const PC_RENDER = {
   },
 };
 
+function inRing(x, y, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+/** does the scene footprint cover every corner of our crop? (no black wedges) */
+function covers(f, box) {
+  const g = f.geometry;
+  if (!g) return true;
+  const polys = g.type === "MultiPolygon" ? g.coordinates : g.type === "Polygon" ? [g.coordinates] : null;
+  if (!polys) return true;
+  const [w, s, e, n] = box;
+  return [[w, s], [w, n], [e, s], [e, n]].every(([x, y]) => polys.some((p) => inRing(x, y, p[0])));
+}
+
 /** Latest scene + latest clear scene of a point, as cropped images. */
-export async function realScenes(collection, lat, lon, platformFilter) {
-  let feats = await stacLatest(collection, lat, lon);
+function scene(collection, f, lat, lon, clear) {
+  const cfg = PC_RENDER[collection];
+  const [w, s, e, n] = bboxAround(lat, lon, cfg.half);
+  return {
+    url: `${PC_DATA}/${w.toFixed(5)},${s.toFixed(5)},${e.toFixed(5)},${n.toFixed(5)}.png?collection=${collection}&item=${f.id}&${cfg.q}&width=512&height=512`,
+    when: new Date(f.properties.datetime), cloud: f.properties["eo:cloud_cover"], platform: f.properties.platform,
+    id: f.id, widthKm: cfg.half * 2, clear,
+  };
+}
+export async function realScenes(collection, lat, lon, platformFilter, allCandidates = false) {
+  let feats = await stacLatest(collection, lat, lon, 40);
   if (platformFilter) feats = feats.filter((f) => platformFilter(f.properties));
+  const box = bboxAround(lat, lon, PC_RENDER[collection].half);
+  const full = feats.filter((f) => covers(f, box));
+  if (full.length) feats = full;
   if (!feats.length) return [];
+  if (allCandidates) return feats.slice(0, 8).map((f) => scene(collection, f, lat, lon, false));
   const latest = feats[0];
   const clear = feats.find((f) => (f.properties["eo:cloud_cover"] ?? 100) < 15);
   const picks = [latest];
@@ -200,6 +236,19 @@ export async function firstNonBlank(cands) {
     } catch { /* try the next one */ }
   }
   return null;
+}
+
+/** fraction of the crop that has data (no-data pixels come back transparent) */
+export async function filled(url) {
+  const img = await loadImage(url);
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = 48;
+  const ctx = cv.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, 48, 48);
+  const d = ctx.getImageData(0, 0, 48, 48).data;
+  let ok = 0;
+  for (let k = 3; k < d.length; k += 4) if (d[k] > 200) ok++; // alpha only: radar water is legitimately black
+  return ok / (48 * 48);
 }
 
 export { loadImage };
