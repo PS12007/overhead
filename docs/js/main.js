@@ -632,6 +632,29 @@ function updatePast() {
   $("past").classList.remove("hidden");
 }
 let pastStat = null;
+
+// spy-pass alerts (only while this tab is open: no server, no push)
+let alertTimer = null;
+$("btn-bell").onclick = async (e) => {
+  e.stopPropagation();
+  if (alertTimer) { clearTimeout(alertTimer); alertTimer = null; $("btn-bell").classList.remove("on"); $("btn-bell").textContent = "Alert me"; return; }
+  const spy = nextPass((s) => s.cat === "spy");
+  if (!spy) return toast("No spy satellite passes in the next 24 hours");
+  if ("Notification" in window && Notification.permission === "default") await Notification.requestPermission();
+  const s = meta[spy.i];
+  const wait = (spy.start - simNow()) / warp - 120e3;
+  const fire = () => {
+    const msg = `${s.name} passes over you in 2 minutes: look ${G.compass(spy.az)}, ${Math.round(spy.el)}° up.`;
+    toast("🛰 " + msg, 12000);
+    if ("Notification" in window && Notification.permission === "granted") new Notification("Spy satellite incoming", { body: msg });
+    $("btn-bell").classList.remove("on"); $("btn-bell").textContent = "Alert me";
+    alertTimer = null;
+  };
+  alertTimer = setTimeout(fire, Math.max(0, wait));
+  $("btn-bell").classList.add("on");
+  $("btn-bell").textContent = "Alert set";
+  toast(`We'll ping you 2 minutes before ${s.name} (keep this tab open)`);
+};
 function requestPasses() {
   if (!me) return;
   passBase = simNow();
@@ -1300,6 +1323,8 @@ worker.onmessage = (e) => {
     setTimeout(() => $("veil").classList.add("gone"), 400);
     const h = location.hash.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
     if (h) setTimeout(() => setLocation(+h[1], +h[2]), 1800);
+    const hs = location.hash.match(/sat=([^&]+)/);
+    if (hs) setTimeout(() => { const i = findSat(decodeURIComponent(hs[1])); if (i >= 0) goFind(i); }, h ? 4200 : 2000);
   } else if (m.type === "frame") {
     if (m.seq !== seq) return;
     queue.push(m);
@@ -1332,6 +1357,23 @@ worker.postMessage({ type: "init", url: dataUrl });
 passWorker.postMessage({ type: "init", url: dataUrl });
 
 // ---------------------------------------------------------------------------
+// adaptive quality: slow device? drop bloom, then resolution
+let slowFrames = 0, quality = 2, adaptT = 0;
+function adapt(dt) {
+  if (document.hidden || dt <= 0) return;
+  adaptT += dt;
+  if (adaptT < 4) return; // let the intro settle
+  slowFrames = dt > 0.034 ? slowFrames + 1 : Math.max(0, slowFrames - 0.5);
+  if (slowFrames > 90 && quality > 0) {
+    quality--;
+    slowFrames = 0;
+    if (quality === 1) bloom.enabled = false;
+    if (quality === 0) { renderer.setPixelRatio(1); composer.setPixelRatio?.(1); composer.setSize(innerWidth, innerHeight); }
+    console.info("overhead: lowered quality to", quality);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // main loop
 let last = performance.now(), uiClock = 0, skyClock = 0, t0 = performance.now();
 let lastA = null, lastB = null;
@@ -1339,6 +1381,7 @@ function tick(now) {
   requestAnimationFrame(tick);
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
+  adapt(dt);
   U.uTime.value += dt;
   U.uAssemble.value = Math.min(1, (now - t0) / 3200);
   U.uTheme.value += (themeTarget - U.uTheme.value) * Math.min(1, dt * 3);

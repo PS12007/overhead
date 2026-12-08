@@ -235,3 +235,6 @@ em { font-style: italic; }
 .past-l { font-size: 11px; line-height: 1.35; color: var(--ink-2); }
 .past-l em { color: var(--ink); font-style: normal; }
 .past-l small { display: block; color: var(--ink-3); margin-top: 2px; }
+
+.bell { margin-top: 8px; background: none; border: 1px solid rgba(255, 77, 61, 0.4); color: var(--spy); border-radius: 999px; padding: 3px 10px; font-size: 10px; cursor: pointer; letter-spacing: 0.06em; }
+.bell:hover, .bell.on { background: var(--spy); color: #fff; }
