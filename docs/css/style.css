@@ -194,7 +194,10 @@ em { font-style: italic; }
 .about-in b { color: var(--gold); font-weight: 500; }
 
 /* ---------- small screens ---------- */
+.themes button { white-space: nowrap; }
 @media (max-width: 820px) {
+  .themes .long { display: none; }
+  .themes button::first-letter { text-transform: uppercase; }
   .brand { top: 14px; left: 16px; }
   .brand h1 { font-size: 34px; }
   .brand .tag { font-size: 14px; }
@@ -241,6 +244,7 @@ em { font-style: italic; }
 .find .year-sum { padding: 10px 12px 12px; border-top: 1px solid var(--line); font-family: var(--serif); font-size: 19px; line-height: 1.25; color: var(--ink); }
 .find .year-sum em { color: var(--gold); }
 .miss { padding: 10px 8px 6px; }
+.find { max-height: calc(100vh - 170px); max-height: calc(100dvh - 170px); overflow-y: auto; overscroll-behavior: contain; }
 .miss-h { font-family: var(--serif); font-size: 22px; padding: 2px 12px 8px; color: var(--ink); }
 .miss-h .muted { font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); }
 .find.miss button { grid-template-columns: 64px 1fr auto; }

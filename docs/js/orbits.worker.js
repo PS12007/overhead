@@ -200,10 +200,13 @@ function track(i, t) {
   return { pts, period };
 }
 
-let readyP = null;
+// messages can arrive before the catalogue does (the page downloads it first): queue them
+let gotInit;
+const initMsg = new Promise((r) => (gotInit = r));
+const readyP = initMsg.then(init);
 onmessage = async (e) => {
   const m = e.data;
-  if (m.type === "init") { readyP = init(m); return; }
+  if (m.type === "init") { gotInit(m); return; }
   await readyP; // every other message waits for the catalog
   handle(m);
 };
