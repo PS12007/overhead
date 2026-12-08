@@ -218,3 +218,14 @@ em { font-style: italic; }
 .share-actions { display: flex; gap: 8px; }
 .share-actions a { text-decoration: none; color: var(--ink); }
 .share .fine { max-width: 380px; text-align: center; }
+
+.sat-actions { display: flex; gap: 8px; margin: -4px 0 16px; }
+.sat-actions .on { border-color: var(--gold); color: var(--gold); }
+#btn-spy.on { background: var(--spy); color: #fff; }
+.find { position: fixed; z-index: 12; top: 92px; left: 50%; transform: translateX(-50%); width: min(520px, 92vw); background: rgba(12, 9, 6, 0.92); border: 1px solid var(--gold); border-radius: 16px; padding: 8px; backdrop-filter: blur(14px); box-shadow: 0 20px 60px -20px rgba(243, 201, 105, 0.4); }
+.find input { width: 100%; background: transparent; border: 0; outline: none; color: var(--ink); font: inherit; font-size: 14px; padding: 10px 12px; }
+.find button { display: grid; grid-template-columns: 10px 1fr auto; gap: 10px; align-items: center; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 9px 12px; cursor: pointer; color: var(--ink-2); }
+.find button:hover, .find button.hl { color: var(--gold); background: rgba(243, 201, 105, 0.06); }
+.find .sw { width: 8px; height: 8px; border-radius: 50%; }
+.find small { color: var(--ink-3); }
+.riding .panel.you, .riding .legend, .riding .brand { opacity: 0.15; transition: opacity 0.6s; }

@@ -208,7 +208,7 @@ async function buildEarth() {
         c += hsv2rgb(vec3(fract(fres*1.4 + uTime*0.03 + lon*0.05), .6, 1.))*fres*0.6;
         vC = c * (0.55 + 0.45*d);
         vA = 1.;
-        gl_PointSize = (1.25 + aCoast*0.75 + lit*2.4)*uPR*(3.0/-mv.z)*(1. + (1.-d)*2.);
+        gl_PointSize = min((1.25 + aCoast*0.75 + lit*2.4)*uPR*(3.0/-mv.z)*(1. + (1.-d)*2.), 7.*uPR);
         gl_Position = projectionMatrix*mv;
       }`,
     fragmentShader: `varying vec3 vC; varying float vA;
@@ -544,6 +544,7 @@ function buildLegend() {
     if (!counts[c.k]) return;
     const b = document.createElement("button");
     b.innerHTML = `<span class="sw" style="background:${c.color};color:${c.color}"></span>${c.label} <span class="ct">${fmtInt(counts[c.k])}</span>`;
+    b.dataset.i = i;
     b.onclick = () => { catOn[i] = catOn[i] ? 0 : 1; b.classList.toggle("off", !catOn[i]); };
     el.appendChild(b);
   });
@@ -696,8 +697,9 @@ function updateCards() {
     if (spy) {
       const s = meta[spy.i];
       const now = spy.start <= t;
-      $("spy-next").textContent = now ? "NOW" : G.fmtDuration((spy.start - t) / 1000);
-      $("spy-sub").textContent = `${s.name} · ${Math.round(spy.el)}° up, look ${G.compass(spy.az)} · ${spy.sun > 0 ? "daylight" : "dark"}`;
+      const stale = s.age > 10; // amateur elements drift: say so
+      $("spy-next").textContent = now ? "NOW" : (stale ? "~" : "") + G.fmtDuration((spy.start - t) / 1000);
+      $("spy-sub").textContent = `${s.name} · ${Math.round(spy.el)}° up, look ${G.compass(spy.az)} · ${spy.sun > 0 ? "daylight" : "dark"}${stale ? ` · tracking data ${Math.round(s.age)} d old` : ""}`;
       $("card-spy").onclick = () => selectSat(spy.i);
     } else { $("spy-next").textContent = "none in 24h"; $("spy-sub").textContent = ""; }
     const wave = nextPass((s, p) => s.gsd != null && s.gsd <= 0.5 && s.cat !== "spy" && p.sun > 5);
@@ -783,6 +785,7 @@ function selectSat(i) {
   if (isMobile) $("you").classList.add("hidden");
 }
 $("sat-close").onclick = () => {
+  if (riding) setRide(false);
   sel = -1;
   $("sat").classList.add("hidden");
   orbitLine.visible = fpRing.visible = cone.visible = false;
@@ -925,6 +928,100 @@ async function showEye(i) {
     tabs.appendChild(b);
     if (k === 0) open(v, b);
   });
+}
+
+// ---------------------------------------------------------------------------
+// ride along: camera flies with the selected satellite
+let riding = false;
+const _vel = new THREE.Vector3(), _up = new THREE.Vector3(), _look = new THREE.Vector3();
+function setRide(on) {
+  riding = on && sel >= 0;
+  controls.enabled = !riding;
+  document.body.classList.toggle("riding", riding);
+  $("btn-ride").classList.toggle("on", riding);
+  $("btn-ride").textContent = riding ? "Stop riding" : "Ride along";
+  orbitLine.visible = !riding && sel >= 0;
+  if (riding && warp < 60) setWarp(60);
+  if (riding) toast("Riding along at 60× speed");
+  if (!riding) { flyTo(camera.position.clone(), Math.max(2.8, camera.position.length() + 1.2), 1600); }
+}
+function stepRide() {
+  if (!riding || sel < 0 || !frameA || !frameB) return;
+  const p = satPos(sel);
+  if (p.lengthSq() < 0.25) return;
+  const k = sel * 3, a = frameA.pos, b = frameB.pos;
+  _vel.set(b[k] - a[k], b[k + 1] - a[k + 1], b[k + 2] - a[k + 2]).normalize();
+  _up.copy(p).normalize();
+  const h = Math.min(p.length() - 1, 1.5);
+  // chase camera: behind and above, looking ahead to the horizon it's flying towards
+  const back = 0.12 + h * 2.2, lift = 0.05 + h * 1.4;
+  camera.position.copy(p).addScaledVector(_vel, -back).addScaledVector(_up, lift);
+  _look.copy(p).addScaledVector(_vel, back * 1.6).addScaledVector(_up, -(0.05 + h * 1.1));
+  camera.up.copy(_up);
+  camera.lookAt(_look);
+}
+$("btn-ride").onclick = () => setRide(!riding);
+$("btn-goto").onclick = () => { if (sel >= 0) { setRide(false); const p = satPos(sel); flyTo(p, Math.max(p.length() + 1.6, 3), 1800); } };
+
+// spy mode: only the secret stuff
+let spySaved = null;
+$("btn-spy").onclick = () => {
+  const on = !spySaved;
+  if (on) { spySaved = catOn.slice(); CATS.forEach((c, i) => (catOn[i] = ["spy", "classified", "military"].includes(c.k) ? 1 : 0)); }
+  else { spySaved.forEach((v, i) => (catOn[i] = v)); spySaved = null; }
+  $("btn-spy").classList.toggle("on", on);
+  syncLegend();
+  if (on) toast("Spy mode: only reconnaissance, classified and military satellites");
+};
+function syncLegend() {
+  document.querySelectorAll("#legend button").forEach((b) => b.classList.toggle("off", !catOn[+b.dataset.i]));
+}
+
+// find a satellite
+const findBox = $("find"), findQ = $("find-q"), findRes = $("find-results");
+let findHits = [], findHl = 0;
+function openFind() { findBox.classList.remove("hidden"); findQ.value = ""; findRes.innerHTML = ""; findQ.focus(); }
+function closeFind() { findBox.classList.add("hidden"); }
+$("btn-find").onclick = () => (findBox.classList.contains("hidden") ? openFind() : closeFind());
+findQ.oninput = () => {
+  const q = findQ.value.trim().toUpperCase();
+  findRes.innerHTML = "";
+  findHits = [];
+  if (!q) return;
+  const exact = [], starts = [], has = [];
+  for (const s of meta) {
+    const n = s.name.toUpperCase();
+    if (n === q || String(s.id) === q) exact.push(s);
+    else if (n.startsWith(q)) starts.push(s);
+    else if (n.includes(q)) has.push(s);
+    if (exact.length + starts.length > 40) break;
+  }
+  findHits = [...exact, ...starts, ...has].slice(0, 8);
+  findHl = 0;
+  findHits.forEach((s, k) => {
+    const b = document.createElement("button");
+    if (k === 0) b.className = "hl";
+    b.innerHTML = `<span class="sw" style="background:${colorOf(s)}"></span><span>${s.name}</span><small>${catOf(s).label}${s.gsd != null ? " · " + fmtGsd(s.gsd) : ""}</small>`;
+    b.onclick = () => goFind(s.i);
+    findRes.appendChild(b);
+  });
+};
+findQ.onkeydown = (e) => {
+  if (e.key === "Enter" && findHits[findHl]) goFind(findHits[findHl].i);
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    findHl = (findHl + (e.key === "ArrowDown" ? 1 : -1) + findHits.length) % Math.max(1, findHits.length);
+    findRes.querySelectorAll("button").forEach((b, k) => b.classList.toggle("hl", k === findHl));
+    e.preventDefault();
+  }
+  if (e.key === "Escape") closeFind();
+};
+function goFind(i) {
+  closeFind();
+  const c = catIndex[meta[i].cat] ?? catIndex.other;
+  if (!catOn[c]) { catOn[c] = 1; syncLegend(); }
+  selectSat(i);
+  const p = satPos(i);
+  if (p.lengthSq() > 0.25) flyTo(p, Math.max(p.length() + 1.6, 3), 1800);
 }
 
 // ---------------------------------------------------------------------------
@@ -1118,7 +1215,8 @@ $("btn-about").onclick = () => $("about").classList.remove("hidden");
 $("about-close").onclick = () => $("about").classList.add("hidden");
 $("about").onclick = (e) => { if (e.target === $("about")) $("about").classList.add("hidden"); };
 addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { $("about").classList.add("hidden"); if (skyOpen) $("sky-close").click(); else if (sel >= 0) $("sat-close").click(); }
+  if (e.key === "/" && document.activeElement.tagName !== "INPUT") { e.preventDefault(); openFind(); return; }
+  if (e.key === "Escape") { closeFind(); if (riding) setRide(false); $("about").classList.add("hidden"); $("share").classList.add("hidden"); if (skyOpen) $("sky-close").click(); else if (sel >= 0) $("sat-close").click(); }
 });
 addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight;
@@ -1165,7 +1263,7 @@ worker.onmessage = (e) => {
     g.setAttribute("aT", new THREE.BufferAttribute(new Float32Array(n).map((_, k) => k / (n - 1)), 1));
     orbitLine.geometry.dispose();
     orbitLine.geometry = g;
-    orbitLine.visible = true;
+    orbitLine.visible = !riding;
     trackT = simNow();
     trackPeriod = m.period;
   }
@@ -1233,8 +1331,9 @@ function tick(now) {
   updateFootprint();
   updateHover(now);
   stepFlight(now);
+  stepRide();
   meRing.scale.setScalar(1 + 0.05 * Math.sin(U.uTime.value * 3));
-  controls.update();
+  if (!riding) { camera.up.set(0, 1, 0); controls.update(); }
   composer.render();
 }
 
