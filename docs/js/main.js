@@ -562,7 +562,8 @@ async function setLocation(lat, lon, label) {
   $("you-empty").classList.add("hidden");
   $("you-live").classList.remove("hidden");
   $("you-place").textContent = me.label;
-  flyTo(p, isMobile ? 3.6 : 3.1);
+  flyTo(p, isMobile ? Math.min(5, 3.1 / Math.min(1, (innerWidth / innerHeight) * 1.5)) : 3.1);
+  if (isMobile) $("you").classList.add("collapsed");
   requestPasses();
   if (!label) reverseGeocode(lat, lon);
   if (sel >= 0) showEye(sel);
@@ -610,6 +611,7 @@ $("search").onsubmit = async (e) => {
 };
 
 let pickMode = true;
+$("grab").onclick = () => $("you").classList.toggle("collapsed");
 $("btn-move").onclick = () => {
   $("you-live").classList.add("hidden");
   $("you-empty").classList.remove("hidden");
@@ -926,6 +928,84 @@ async function showEye(i) {
 }
 
 // ---------------------------------------------------------------------------
+// share card (1080x1350, the portrait size feeds like best)
+async function makeCard() {
+  composer.render();
+  const snap = renderer.domElement; // read in the same task as the render
+  const W = 1080, H = 1350;
+  const c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const x = c.getContext("2d");
+  x.fillStyle = "#050403"; x.fillRect(0, 0, W, H);
+  // centre-crop the globe around your marker
+  const sp = meGroup.position.clone().project(camera);
+  const mx = ((sp.x + 1) / 2) * snap.width, my = ((1 - sp.y) / 2) * snap.height;
+  const scale = Math.max(W / snap.width, (H * 0.8) / snap.height) * 1.25;
+  const sw = W / scale, sh = H / scale;
+  x.drawImage(snap, mx - sw / 2, my - sh * 0.42, sw, sh, 0, 0, W, H);
+  const g = x.createLinearGradient(0, H * 0.38, 0, H);
+  g.addColorStop(0, "rgba(5,4,3,0)"); g.addColorStop(0.45, "rgba(5,4,3,.88)"); g.addColorStop(1, "rgba(5,4,3,.98)");
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  const top = x.createLinearGradient(0, 0, 0, 220);
+  top.addColorStop(0, "rgba(5,4,3,.85)"); top.addColorStop(1, "rgba(5,4,3,0)");
+  x.fillStyle = top; x.fillRect(0, 0, W, 220);
+  await document.fonts.ready;
+  const gold = x.createLinearGradient(0, 0, 0, 1);
+  const goldText = (txt, px, py, size, italic = true) => {
+    x.font = `${italic ? "italic " : ""}${size}px 'Instrument Serif'`;
+    const gr = x.createLinearGradient(0, py - size, 0, py);
+    gr.addColorStop(0, "#ffe7a3"); gr.addColorStop(0.6, "#f3c969"); gr.addColorStop(1, "#9a6b1c");
+    x.fillStyle = gr; x.fillText(txt, px, py);
+  };
+  void gold;
+  x.textBaseline = "alphabetic";
+  goldText("Overhead", 64, 118, 84);
+  x.font = "300 26px 'IBM Plex Mono'"; x.fillStyle = "#b9ab8a";
+  x.fillText(new Date(simNow()).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }), 66, 166);
+  // the number
+  const n = $("n-watch").textContent;
+  goldText(n, 60, 930, 300, false);
+  const nW = x.measureText(n).width;
+  x.font = "54px 'Instrument Serif'"; x.fillStyle = "#f4ead2";
+  x.fillText("satellites can", 90 + nW, 800);
+  x.fillText("photograph me", 90 + nW, 860);
+  x.font = "italic 54px 'Instrument Serif'"; x.fillStyle = "#f3c969";
+  x.fillText("right now", 90 + nW, 920);
+  x.font = "400 26px 'IBM Plex Mono'"; x.fillStyle = "#f3c969";
+  x.fillText((me?.label || "").toUpperCase().slice(0, 52), 66, 1000);
+  // details
+  x.font = "300 27px 'IBM Plex Mono'";
+  let y = 1070;
+  const line = (k, v, col = "#f4ead2") => { x.fillStyle = "#6f6450"; x.fillText(k, 66, y); x.fillStyle = col; x.fillText(v, 380, y); y += 46; };
+  const spy = nextPass((s) => s.cat === "spy");
+  if (spy) line("next spy sat", `${meta[spy.i].name} in ${G.fmtDuration((spy.start - simNow()) / 1000)}`, "#ff6b5e");
+  const sharp = linkSet.map((i) => meta[i]).filter((s) => s.gsd != null).sort((a, b) => a.gsd - b.gsd)[0];
+  if (sharp) line("sharpest on me", `${sharp.name.slice(0, 22)} · ${fmtGsd(sharp.gsd)}`);
+  line("overhead now", `${watchingNow.length} imaging & weather sats`);
+  x.font = "300 24px 'IBM Plex Mono'"; x.fillStyle = "#6f6450";
+  x.fillText("who's watching you?  ps12007.github.io/overhead", 66, H - 56);
+  return c;
+}
+
+$("btn-share").onclick = async () => {
+  if (!me) return;
+  const c = await makeCard();
+  const url = c.toDataURL("image/png");
+  $("share-img").src = url;
+  $("share-dl").href = url;
+  $("share").classList.remove("hidden");
+  const blob = await new Promise((r) => c.toBlob(r, "image/png"));
+  const file = new File([blob], "overhead.png", { type: "image/png" });
+  const can = navigator.canShare && navigator.canShare({ files: [file] });
+  $("share-native").classList.toggle("hidden", !can);
+  $("share-native").onclick = () => navigator.share({ files: [file], text: `${$("n-watch").textContent} satellites can photograph me right now. Who's watching you?`, url: location.origin + location.pathname }).catch(() => {});
+};
+$("share-link").onclick = async () => {
+  try { await navigator.clipboard.writeText(location.origin + location.pathname); toast("Link copied"); } catch { toast(location.origin + location.pathname); }
+};
+$("share-close").onclick = () => $("share").classList.add("hidden");
+
+// ---------------------------------------------------------------------------
 // sky dome view
 let skyOpen = false;
 $("btn-sky").onclick = () => { skyOpen = true; $("sky").classList.remove("hidden"); };
@@ -1123,7 +1203,7 @@ function tick(now) {
     curF = frameA && frameB ? Math.min(1, Math.max(0, (sim - frameA.t) / (frameB.t - frameA.t))) : 0;
     satPts.material.uniforms.uF.value = curF;
     // trail length in sim seconds, scaled into the A->B step
-    const trailSec = Math.min(1500, Math.max(70, warp * 2.5));
+    const trailSec = Math.min(240, Math.max(70, warp * 0.4)); // <= ~15 deg of LEO arc: chords stay on the orbit
     const stepS = frameA && frameB ? (frameB.t - frameA.t) / 1000 : 1;
     satTrails.material.uniforms.uTrail.value = trailSec / stepS;
     if (sel >= 0 && trackPeriod && Math.abs(sim - trackT) > Math.min(trackPeriod * 60e3 * 0.08, 600e3)) {

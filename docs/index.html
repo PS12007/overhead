@@ -54,6 +54,7 @@
 
 <!-- left: you -->
 <aside class="panel you" id="you">
+  <button class="grab" id="grab" aria-label="Expand or collapse"></button>
   <div class="you-empty" id="you-empty">
     <div class="eyebrow">Step one</div>
     <h2>Where are you?</h2>
@@ -93,6 +94,7 @@
     <div class="list-h"><span>Next 24 hours</span><span class="muted" id="pass-progress"></span></div>
     <div class="timeline" id="timeline"></div>
     <div class="you-actions">
+      <button class="btn gold small" id="btn-share">Share my sky</button>
       <button class="btn ghost small" id="btn-sky">Sky view</button>
       <button class="btn ghost small" id="btn-move">Change location</button>
     </div>
@@ -142,6 +144,19 @@
   <button data-theme="0" class="on" title="Gold">Gold</button>
   <button data-theme="1" title="Prism">Prism</button>
   <button id="btn-about" title="About">?</button>
+</div>
+
+<div class="share hidden" id="share">
+  <div class="share-in">
+    <button class="close" id="share-close">×</button>
+    <img id="share-img" alt="Your Overhead card">
+    <div class="share-actions">
+      <button class="btn gold small" id="share-native">Share</button>
+      <a class="btn ghost small" id="share-dl" download="overhead.png">Download</a>
+      <button class="btn ghost small" id="share-link">Copy link</button>
+    </div>
+    <p class="fine">The card shows your place name, which you can see above. The link doesn't include your location.</p>
+  </div>
 </div>
 
 <div class="about hidden" id="about">
